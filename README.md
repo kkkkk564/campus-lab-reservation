@@ -2,7 +2,7 @@
 
 基于 **Spring Boot 3 + Vue 3 前后端分离架构**的全栈项目。
 
-课程项目整理版，面向学生和实验室管理员。学生查看实验室周表、提交预约和导师同意书，管理员审批预约、处理设备报修并查看使用统计。仓库从整理后的源码快照开始，演示数据由应用在本地生成。
+学生可以查看实验室周表、提交预约和导师同意书，管理员审批预约、处理设备报修并查看使用统计。
 
 **建议先看预约流程** · [学生预约页](frontend/src/views/LabsView.vue) → [预约服务](backend/src/main/java/com/campus/lab/service/ReservationService.java) → [预约数据访问](backend/src/main/java/com/campus/lab/repository/ReservationRepository.java)
 
