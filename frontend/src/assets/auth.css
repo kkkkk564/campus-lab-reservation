@@ -1,0 +1,485 @@
+/* ============================================================
+   未登录页面（登录 / 注册）设计系统 —— 光晕玻璃
+   参考 deepseek.com 的视觉语言：大面积留白、极简配色、克制而明确的微交互
+   范围：只作用于 /login 与 /register，不影响应用主体的「机构藏青」系统
+
+   实现说明：
+   - 这里全部是「非 scoped」的全局样式（由 main.js 引入），故意加 .auth-* 前缀，
+     保证与后台页面的 Element Plus 覆盖互不干扰
+   - 卡片上有一层跟随鼠标的高光（.auth-card__aura），靠 AuthBackground.vue
+     写在根元素上的 --px / --py 变量驱动，配合光斑形成整体景深
+   ============================================================ */
+
+:root {
+  /* DeepSeek 品牌蓝（官网 CSS 实际取值 #5786FE / #4D6BFE / #4176E6）
+     主按钮用较深的 #4D6BFE：白字对比度约 5:1，满足 WCAG AA；
+     纯 #5786FE 配白字只有 3.4:1，只用于描边、图标与光斑 */
+  --auth-blue: #5786fe;
+  --auth-blue-deep: #4d6bfe;
+  --auth-blue-press: #3f5ae0;
+  --auth-blue-soft: rgba(87, 134, 254, 0.12);
+  --auth-teal: #73a3d2;
+  --auth-ink: #1e232c;
+  --auth-ink-2: #5b6472;
+  --auth-ink-3: #98a1b0;
+  --auth-surface: #ffffff;
+  --auth-field: #f6f8fc;
+  --auth-field-2: #eef2f9;
+  --auth-line: rgba(30, 35, 44, 0.09);
+  --auth-line-2: rgba(30, 35, 44, 0.16);
+  --auth-green: #12b76a;
+  --auth-radius: 22px;
+  --auth-ease: cubic-bezier(0.22, 0.61, 0.36, 1);
+  --auth-shadow: 0 24px 70px -18px rgba(24, 44, 96, 0.24), 0 6px 20px -10px rgba(24, 44, 96, 0.1);
+}
+
+/* 未登录页面底色：极浅的冷调白，衬托玻璃卡片与光斑
+   （覆盖 body 的 --app-bg；标签移除时自动还原，不污染主体） */
+body:has(.auth-flow) {
+  background: #f7f9fd;
+}
+
+.auth-flow {
+  min-height: 100%;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  position: relative;
+  overflow: hidden;
+}
+
+/* ---------------- 玻璃卡片 ---------------- */
+
+.auth-card {
+  position: relative;
+  z-index: 2;
+  width: 420px;
+  max-width: 100%;
+  padding: 38px 38px 30px;
+  border-radius: var(--auth-radius);
+  border: 1px solid rgba(255, 255, 255, 0.72);
+  background: rgba(255, 255, 255, 0.72);
+  backdrop-filter: blur(26px) saturate(1.7);
+  -webkit-backdrop-filter: blur(26px) saturate(1.7);
+  box-shadow: var(--auth-shadow);
+  overflow: hidden;
+  isolation: isolate;
+}
+
+/* 卡片光晕层：负责两件事
+   ① 跟随鼠标的柔和高光（--px / --py 由 AuthBackground.vue 实时写入）
+   ② 登录失败时的横向抖动 —— 抖动放在这一层而不是卡片本身，
+      避免覆盖卡片自身的入场 / 转场动画（CSS animation 会互相顶掉） */
+.auth-card__aura {
+  position: absolute;
+  inset: 0;
+  z-index: 0;
+  border-radius: inherit;
+  pointer-events: none;
+  background: radial-gradient(
+    320px circle at var(--px, 50%) var(--py, 0%),
+    rgba(87, 134, 254, 0.15),
+    transparent 62%
+  );
+  opacity: var(--pointer, 0);
+  transition: opacity 0.5s ease;
+}
+
+.auth-card > *:not(.auth-card__aura) {
+  position: relative;
+  z-index: 1;
+}
+
+/* ---------------- 品牌区 ---------------- */
+
+.auth-brand {
+  text-align: center;
+  margin-bottom: 26px;
+}
+
+.auth-logo {
+  width: 62px;
+  height: 62px;
+  margin: 0 auto 16px;
+  display: block;
+  filter: drop-shadow(0 10px 20px rgba(77, 107, 254, 0.3));
+}
+
+.auth-brand .auth-title {
+  margin: 0 0 8px;
+  font-size: 25px;
+  line-height: 1.3;
+  font-weight: 700;
+  letter-spacing: -0.4px;
+  color: var(--auth-ink);
+}
+
+.auth-sub {
+  margin: 0;
+  font-size: 12.5px;
+  letter-spacing: 2.2px;
+  color: var(--auth-ink-3);
+  font-family: Montserrat, "Helvetica Neue", Helvetica, "PingFang SC", "Microsoft YaHei", sans-serif;
+}
+
+/* ---------------- 表单字段 ----------------
+   结构：.auth-field（纵向：标签在上、输入框在下）
+   标签始终可见 —— 不用 placeholder 顶替标签，理由有两条：
+   ① 空值状态下"框里什么都没有"会让人以为是没渲染出来；
+   ② placeholder 一输入就消失，用户中途就看不到这个字段是什么了。
+   交互感交给聚焦时标签染色 + 输入框描边，不靠标签位移（位移容易在
+   各种状态组合下跑偏，出现标签浮到框外看不见的问题）。 */
+
+.auth-form .el-form-item {
+  margin-bottom: 15px;
+}
+
+.auth-field {
+  display: block;
+  width: 100%;
+}
+
+.auth-label {
+  display: block;
+  margin-bottom: 6px;
+  font-size: 12.5px;
+  font-weight: 500;
+  letter-spacing: 0.2px;
+  color: var(--auth-ink-2);
+  transition: color 0.22s ease;
+}
+
+/* 聚焦时标签亮成品牌蓝，与输入框描边同步 */
+.auth-field:focus-within .auth-label {
+  color: var(--auth-blue-deep);
+}
+
+/* 错误态把标签一并染红，避免只有边框变色 */
+.auth-field.has-error .auth-label {
+  color: #e5484d;
+}
+
+.auth-form .el-input__wrapper {
+  background: var(--auth-field) !important;
+  border: 1px solid transparent !important;
+  border-radius: 13px !important;
+  box-shadow: none !important;
+  padding: 0 14px 0 13px;
+  transition: background 0.2s ease, border-color 0.2s ease, box-shadow 0.2s ease;
+}
+.auth-form .el-input__wrapper:hover {
+  background: var(--auth-field-2) !important;
+}
+.auth-form .el-input__wrapper.is-focus {
+  background: var(--auth-surface) !important;
+  border-color: var(--auth-blue) !important;
+  box-shadow: 0 0 0 3px var(--auth-blue-soft) !important;
+}
+
+.auth-form .el-input__inner {
+  height: 42px;
+  color: var(--auth-ink);
+  font-size: 14.5px;
+}
+/* 占位文案比标签浅一档：标签常驻、输入后仍可见，占位只作示例提示 */
+.auth-form .el-input__inner::placeholder {
+  color: #b6bec9;
+}
+
+/* 前置图标：聚焦时亮成品牌蓝 */
+.auth-form .el-input__prefix-inner > .el-icon {
+  color: #a9b2c0;
+  font-size: 16px;
+  transition: color 0.22s ease;
+}
+.auth-form .el-input__wrapper.is-focus .el-input__prefix-inner > .el-icon {
+  color: var(--auth-blue-deep);
+}
+
+/* 密码可见性切换：图标轻微旋转，给出"状态已切换"的反馈 */
+.auth-form .el-input__suffix-inner .el-icon {
+  color: #a9b2c0;
+  transition: color 0.2s ease, transform 0.24s var(--auth-ease);
+}
+.auth-form .el-input__suffix-inner:hover .el-icon {
+  color: var(--auth-blue-deep);
+  transform: rotate(-14deg) scale(1.06);
+}
+
+/* 校验错误文案 */
+.auth-form .el-form-item__error {
+  padding-top: 5px;
+  font-size: 12px;
+  color: #e5484d;
+}
+
+/* ---------------- 主按钮 ---------------- */
+
+.auth-submit {
+  position: relative;
+  width: 100%;
+  height: 46px;
+  margin-top: 6px;
+  border: none !important;
+  border-radius: 13px !important;
+  font-size: 15px;
+  font-weight: 600;
+  letter-spacing: 0.6px;
+  color: #fff !important;
+  background: linear-gradient(135deg, var(--auth-blue) 0%, var(--auth-blue-deep) 100%) !important;
+  box-shadow: 0 10px 24px -10px rgba(77, 107, 254, 0.7);
+  overflow: hidden;
+  transition: transform 0.18s var(--auth-ease), box-shadow 0.22s ease, background 0.3s ease;
+}
+.auth-submit:hover:not(.is-disabled) {
+  transform: translateY(-1.5px);
+  box-shadow: 0 16px 30px -12px rgba(77, 107, 254, 0.8);
+}
+.auth-submit:active:not(.is-disabled) {
+  transform: translateY(0) scale(0.988);
+}
+.auth-submit.is-disabled {
+  opacity: 0.72;
+}
+
+/* 掠过式高光：hover 时一道柔光横扫，暗示可点击 */
+.auth-submit::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(105deg, transparent 32%, rgba(255, 255, 255, 0.36) 48%, transparent 64%);
+  transform: translateX(-120%);
+  transition: transform 0.75s var(--auth-ease);
+  pointer-events: none;
+}
+.auth-submit:hover:not(.is-disabled)::after {
+  transform: translateX(120%);
+}
+
+/* 登录成功：按钮变绿 + 打勾（由 LoginView 在拿到 token 后短暂加类） */
+.auth-submit.is-success,
+.auth-submit.is-success:hover {
+  background: linear-gradient(135deg, #22c55e 0%, var(--auth-green) 100%) !important;
+  box-shadow: 0 14px 28px -12px rgba(18, 183, 106, 0.75);
+  transform: none;
+}
+
+.auth-submit__check {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+.auth-submit__check svg {
+  width: 19px;
+  height: 19px;
+}
+.auth-submit__check path {
+  stroke-dasharray: 26;
+  stroke-dashoffset: 26;
+  animation: auth-check 0.45s var(--auth-ease) 0.05s forwards;
+}
+@keyframes auth-check {
+  to { stroke-dashoffset: 0; }
+}
+
+/* ---------------- 分隔 ---------------- */
+
+.auth-divider {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin: 24px 0 13px;
+  font-size: 11.5px;
+  color: var(--auth-ink-3);
+  letter-spacing: 0.5px;
+}
+.auth-divider::before,
+.auth-divider::after {
+  content: '';
+  flex: 1;
+  height: 1px;
+  background: var(--auth-line);
+}
+
+/* ---------------- 卡片内提示与链接 ---------------- */
+
+/* 卡片内的辅助提示（"还没有账号？"等） */
+.auth-tip {
+  margin-top: 18px;
+  text-align: center;
+  font-size: 13px;
+  color: var(--auth-ink-2);
+}
+
+.auth-link {
+  color: var(--auth-blue-deep);
+  text-decoration: none;
+  font-weight: 500;
+  background-image: linear-gradient(var(--auth-blue-deep), var(--auth-blue-deep));
+  background-repeat: no-repeat;
+  background-position: 0 100%;
+  background-size: 0% 1.5px;
+  transition: background-size 0.28s var(--auth-ease);
+  padding-bottom: 1px;
+}
+.auth-link:hover {
+  background-size: 100% 1.5px;
+}
+
+/* 注册页的"返回登录"：放在卡片上方、与卡片同宽的右侧。
+   刻意不用 absolute 定位 —— 卡片可能是垂直居中的（长屏），
+   绝对定位会飘到卡片上方压住品牌区，改用常规流最稳。 */
+.auth-back {
+  display: block;
+  width: 452px;
+  max-width: 100%;
+  margin: 0 auto 12px;
+  text-align: right;
+  font-size: 13px;
+}
+
+/* ---------------- 角色选择（注册页） ---------------- */
+
+.auth-seg {
+  width: 100%;
+  display: flex;
+  gap: 8px;
+  padding: 4px;
+  border-radius: 13px;
+  background: var(--auth-field);
+}
+.auth-seg__item {
+  flex: 1;
+  border: none;
+  border-radius: 10px;
+  padding: 9px 0;
+  background: transparent;
+  color: var(--auth-ink-2);
+  font-size: 13.5px;
+  font-family: inherit;
+  cursor: pointer;
+  transition: background 0.2s ease, color 0.2s ease, box-shadow 0.24s var(--auth-ease),
+    transform 0.18s var(--auth-ease);
+}
+.auth-seg__item:hover {
+  transform: translateY(-1px);
+  color: var(--auth-blue-deep);
+}
+.auth-seg__item.is-active {
+  background: #fff;
+  color: var(--auth-blue-deep);
+  font-weight: 600;
+  box-shadow: 0 4px 12px -6px rgba(24, 44, 96, 0.35);
+}
+
+/* ---------------- 入场编排 ----------------
+
+   设计约束（重要，改动前先读）：
+   入场动画**只动位置，不动透明度**。
+   内容默认就是完全可见的，动画只是把它从下方 14px 处推上来；
+   因此即使动画被中断、跳过或从未执行（后台标签页、无头渲染、低端设备掉帧、
+   强制减弱动效），登录框也一定是可读的 —— 不会出现"表单没渲染出来"。
+   代价是入场不如"淡入"柔和，但换来的是任何情况下都不会白屏。 */
+
+.auth-rise {
+  animation: auth-rise 0.55s var(--auth-ease) backwards;
+}
+@keyframes auth-rise {
+  from {
+    transform: translateY(14px);
+  }
+  to {
+    transform: none;
+  }
+}
+
+/* 卡片整体入场：轻微 3D 翻起 + 上浮（同样不参与透明度） */
+.auth-card {
+  animation: auth-card-in 0.68s var(--auth-ease) backwards;
+}
+@keyframes auth-card-in {
+  from {
+    transform: perspective(1200px) translateY(20px) rotateX(4.5deg) scale(0.987);
+  }
+  to {
+    transform: perspective(1200px) translateY(0) rotateX(0deg) scale(1);
+  }
+}
+
+/* 登录失败：光晕层横向抖动（由 LoginView 短暂加类）
+   注意加在光晕层而不是卡片上：与卡片自身的入场动画互不干扰 */
+.auth-card.is-shake .auth-card__aura {
+  animation: auth-shake 0.5s cubic-bezier(0.36, 0.07, 0.19, 0.97);
+}
+/* 抖动的同时让边框短暂泛红，强化"失败"反馈 */
+.auth-card.is-shake {
+  border-color: rgba(229, 72, 77, 0.5);
+  box-shadow: 0 24px 70px -18px rgba(229, 72, 77, 0.28), 0 6px 20px -10px rgba(24, 44, 96, 0.1);
+}
+@keyframes auth-shake {
+  10%, 90% { transform: translateX(-2px); }
+  20%, 80% { transform: translateX(4px); }
+  30%, 50%, 70% { transform: translateX(-7px); }
+  40%, 60% { transform: translateX(7px); }
+}
+
+/* ---------------- 注册页（长表单） ---------------- */
+
+.auth-flow.is-scroll {
+  justify-content: flex-start;
+  overflow-y: auto;
+  padding: 34px 16px;
+}
+.auth-flow.is-scroll .auth-card {
+  width: 452px;
+  padding: 32px 36px 26px;
+  margin: auto; /* 内容不足一屏时仍垂直居中 */
+  flex-shrink: 0;
+}
+.auth-flow.is-scroll .auth-brand {
+  margin-bottom: 20px;
+}
+.auth-flow.is-scroll .auth-logo {
+  width: 52px;
+  height: 52px;
+  margin-bottom: 12px;
+}
+.auth-flow.is-scroll .auth-title {
+  font-size: 22px;
+}
+.auth-flow.is-scroll .auth-form .el-form-item {
+  margin-bottom: 15px;
+}
+
+/* 两列并排（院系 / 手机号等短字段），窄屏自动堆叠 */
+.auth-row {
+  display: flex;
+  gap: 12px;
+}
+.auth-row > * {
+  flex: 1;
+  min-width: 0;
+}
+
+/* ---------------- 小屏适配 ---------------- */
+
+@media (max-width: 560px) {
+  .auth-card,
+  .auth-flow.is-scroll .auth-card,
+  .auth-back {
+    width: 100%;
+  }
+  .auth-card,
+  .auth-flow.is-scroll .auth-card {
+    padding: 28px 22px 22px;
+    border-radius: 18px;
+  }
+  .auth-title {
+    font-size: 21px;
+  }
+  .auth-row {
+    flex-direction: column;
+    gap: 0;
+  }
+}

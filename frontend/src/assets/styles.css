@@ -1,0 +1,324 @@
+/* ============================================================
+   设计系统 v5 —— 品牌蓝 · 光晕玻璃
+   与未登录页（assets/auth.css）共用同一套视觉语言：
+   品牌蓝 #5786fe / #4d6bfe、大圆角、柔阴影、浅蓝光晕背景。
+
+   分层原则（重要）：
+   - 外壳（侧栏 / 顶栏）走玻璃质感，见 layouts/MainLayout.vue
+   - 内容区保持**实心卡片** + 光晕背景 —— 密集表格页在玻璃上可读性会明显下降，
+     且 backdrop-filter 逐卡叠加会影响滚动帧率
+   ============================================================ */
+:root {
+  /* 主色：品牌蓝（与登录页同一色系） */
+  --el-color-primary: #4d6bfe;
+  --el-color-primary-light-3: #8298fe;
+  --el-color-primary-light-5: #a6b5ff;
+  --el-color-primary-light-7: #cad3ff;
+  --el-color-primary-light-8: #dce2ff;
+  --el-color-primary-light-9: #eef1ff;
+  --el-color-primary-dark-2: #3d56d9;
+
+  /* 语义色：高饱和，与登录页的按钮/打勾/报错保持一致 */
+  --el-color-success: #12b76a;
+  --el-color-success-light-3: #5cd49b;
+  --el-color-success-light-5: #89e0b7;
+  --el-color-success-light-7: #b6ecd3;
+  --el-color-success-light-8: #ccf2e2;
+  --el-color-success-light-9: #e7f8f0;
+  --el-color-success-dark-2: #0e9255;
+
+  --el-color-warning: #f59e0b;
+  --el-color-warning-light-3: #f8bb57;
+  --el-color-warning-light-5: #fad085;
+  --el-color-warning-light-7: #fce4b3;
+  --el-color-warning-light-8: #fdecca;
+  --el-color-warning-light-9: #fef5e6;
+  --el-color-warning-dark-2: #c47e09;
+
+  --el-color-danger: #f43f5e;
+  --el-color-danger-light-3: #f77c91;
+  --el-color-danger-light-5: #f99fb0;
+  --el-color-danger-light-7: #fbc2cd;
+  --el-color-danger-light-8: #fcd2da;
+  --el-color-danger-light-9: #feecef;
+  --el-color-danger-dark-2: #c3324b;
+  --el-color-error: #f43f5e;
+  --el-color-error-light-3: #f77c91;
+  --el-color-error-light-5: #f99fb0;
+  --el-color-error-light-7: #fbc2cd;
+  --el-color-error-light-8: #fcd2da;
+  --el-color-error-light-9: #feecef;
+  --el-color-error-dark-2: #c3324b;
+
+  --el-color-info: #7c8aa5;
+  --el-color-info-light-3: #a3adc0;
+  --el-color-info-light-5: #bec5d2;
+  --el-color-info-light-7: #d8dce4;
+  --el-color-info-light-8: #e5e8ee;
+  --el-color-info-light-9: #f1f2f6;
+  --el-color-info-dark-2: #636f85;
+
+  /* 圆角：向登录页看齐（输入框/按钮 13px，卡片 14px） */
+  --el-border-radius-base: 10px;
+  --el-border-radius-small: 8px;
+  --el-border-radius-round: 999px;
+  --radius-input: 11px;
+  --radius-card: 14px;
+  --radius-panel: 16px;
+
+  --el-table-border-color: #eef1f7;
+  --el-fill-color-lighter: #f7f9fd;
+  --el-box-shadow-light: 0 10px 30px -14px rgba(24, 44, 96, 0.18);
+
+  /* 背景：浅冷白 + 品牌光晕（与登录页背景同源）。
+     注意左侧不再堆强光晕：侧栏的蓝色来自 layouts/MainLayout.vue 里
+     专门铺在它背后的 .shell-glow 渐变层，比"从页面背景里漏出来"可控得多。 */
+  --app-bg-color: #f7f9fd;
+  --app-bg:
+    radial-gradient(760px 500px at 16% -10%, rgba(87, 134, 254, 0.12), transparent 62%),
+    radial-gradient(880px 460px at 96% 4%, rgba(115, 163, 210, 0.09), transparent 62%),
+    var(--app-bg-color);
+
+  /* 文字层级 */
+  --text-1: #1e232c;
+  --text-2: #5b6472;
+  --text-3: #98a1b0;
+  --ink-line: rgba(30, 35, 44, 0.08);
+  --ink-line-2: rgba(30, 35, 44, 0.14);
+
+  /* 卡片阴影：比 v4 更柔更长，接近登录页卡片 */
+  --card-shadow: 0 10px 30px -16px rgba(24, 44, 96, 0.16), 0 2px 6px -3px rgba(24, 44, 96, 0.06);
+  --card-shadow-hover: 0 18px 40px -18px rgba(24, 44, 96, 0.24), 0 4px 12px -4px rgba(24, 44, 96, 0.08);
+
+  /* 外壳玻璃。侧栏与顶栏分开调：
+     - 侧栏是纵向长条，后面只有背景光晕在流动，可以更透，玻璃感更强
+     - 顶栏后面是内容区滚动，太透会让滚动内容从标题下方穿过、干扰阅读，故保留较高不透明度
+     透明度越低 → 模糊要越强，否则背后的光晕会显出"糊状"颗粒感 */
+  --shell-surface: rgba(255, 255, 255, 0.72);      /* 顶栏 */
+  --shell-blur: saturate(1.7) blur(20px);
+  --shell-side-surface: rgba(255, 255, 255, 0.55); /* 侧栏白玻璃层 */
+  /* 侧栏宽度：MainLayout 的 el-aside 与背后的渐变层共用同一取值，
+     两处必须一致，否则内容区边缘会露出一道色带 */
+  --shell-side-width: 230px;
+  /* 模糊半径不宜过大：太大范围会把侧栏右侧成片的白色卡片一起平均进来、
+     冲淡背后的颜色。22px 取样更贴近侧栏正后方，通透感更明显 */
+  --shell-side-blur: saturate(1.8) blur(22px);
+  --shell-border: rgba(255, 255, 255, 0.72);
+  /* 侧栏更透之后，文字直接压在光晕上会发灰，故整体加深一档 */
+  --side-text: #4a5464;
+  --side-text-dim: #8b95a6;
+
+  /* 动效曲线：与登录页一致 */
+  --ease: cubic-bezier(0.22, 0.61, 0.36, 1);
+}
+
+html, body, #app { height: 100%; margin: 0; }
+body {
+  font-family: "Helvetica Neue", Helvetica, "PingFang SC", "Hiragino Sans GB",
+    "Microsoft YaHei", Arial, sans-serif;
+  background: var(--app-bg-color);
+  color: var(--text-1);
+  -webkit-font-smoothing: antialiased;
+}
+
+/* 键盘导航焦点环（品牌蓝，克制且可见） */
+:focus-visible { outline: 2px solid var(--el-color-primary); outline-offset: 2px; border-radius: 4px; }
+
+/* 表单控件不用全局焦点环：聚焦态交给 Element Plus 自带描边，避免双层框 */
+.el-input :focus-visible,
+.el-textarea :focus-visible,
+.el-select :focus-visible,
+.el-date-editor :focus-visible,
+.el-input__inner:focus-visible,
+.el-textarea__inner:focus-visible,
+.el-select__wrapper:focus-visible,
+.el-select__wrapper:focus-within,
+.el-select__input:focus-visible,
+.el-input__wrapper:focus-visible,
+.el-input__wrapper:focus-within {
+  outline: none;
+}
+
+/* 尊重系统"减弱动态效果"偏好 */
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
+}
+
+/* ========== 滚动条 ========== */
+::-webkit-scrollbar { width: 8px; height: 8px; }
+::-webkit-scrollbar-thumb { background: #cdd5e4; border-radius: 8px; }
+::-webkit-scrollbar-thumb:hover { background: #b3bed2; }
+::-webkit-scrollbar-track { background: transparent; }
+
+/* 数字统一等宽排版，数据界面更精确 */
+.num {
+  font-family: "Segoe UI Mono", Consolas, Monaco, "Courier New", monospace;
+  font-variant-numeric: tabular-nums;
+}
+
+/* 状态点脉冲（仅"使用中"等真实活动状态使用） */
+@keyframes dot-pulse {
+  0% { box-shadow: 0 0 0 0 rgba(244, 63, 94, 0.4); }
+  70% { box-shadow: 0 0 0 8px rgba(244, 63, 94, 0); }
+  100% { box-shadow: 0 0 0 0 rgba(244, 63, 94, 0); }
+}
+
+/* ========== 工具类 ========== */
+.mono { font-family: Consolas, Monaco, "Courier New", monospace; font-variant-numeric: tabular-nums; }
+.mt { margin-top: 12px; }
+
+/* 卡片基座：柔阴影 + 细描边，hover 轻微上浮（不再只是阴影变化） */
+.page-card,
+.panel {
+  background: #fff;
+  border-radius: var(--radius-card);
+  padding: 20px 22px;
+  border: 1px solid var(--ink-line);
+  box-shadow: var(--card-shadow);
+  transition: box-shadow 0.24s ease, transform 0.24s var(--ease), border-color 0.24s ease;
+}
+.page-card:hover {
+  box-shadow: var(--card-shadow-hover);
+  transform: translateY(-2px);
+  border-color: rgba(87, 134, 254, 0.22);
+}
+
+.toolbar {
+  display: flex;
+  gap: 12px;
+  flex-wrap: wrap;
+  align-items: center;
+  margin-bottom: 18px;
+}
+.toolbar .spacer { flex: 1; }
+
+/* 面板标题 */
+.panel-title,
+.section-title {
+  font-size: 15px;
+  font-weight: 600;
+  color: var(--text-1);
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+/* ========== Element Plus 按钮统一：品牌色实心圆角按钮 ========== */
+/* 全站按钮统一成「新增实验室」那种实心圆角造型：
+   10px 圆角、白字、渐变底、柔阴影、悬停上浮；plain / text / link 变体也一并实心化，
+   避免同一页面出现描边按钮、文字按钮、灰色默认按钮等多种形态。
+   颜色保留语义：默认与 primary 品牌蓝、success 绿、warning 橙、danger 红、info 中性灰。
+   登录/注册页的 .auth-submit 已有自己的渐变与「登录成功变绿」状态，排除在外。 */
+.el-button:not(.auth-submit) {
+  --btn-gradient: linear-gradient(135deg, #5b8bff 0%, #4d6bfe 100%);
+  --btn-shadow: rgba(77, 107, 254, 0.55);
+  background: var(--btn-gradient) !important;
+  border: none !important;
+  border-radius: 10px !important;
+  color: #fff !important;
+  font-weight: 600;
+  box-shadow: 0 8px 18px -10px var(--btn-shadow);
+  transition: transform 0.18s var(--ease), box-shadow 0.22s ease, filter 0.18s ease;
+}
+
+.el-button--success:not(.auth-submit) {
+  --btn-gradient: linear-gradient(135deg, #2edb8a 0%, #12b76a 100%);
+  --btn-shadow: rgba(18, 183, 106, 0.5);
+}
+.el-button--warning:not(.auth-submit) {
+  --btn-gradient: linear-gradient(135deg, #fbbf24 0%, #f59e0b 100%);
+  --btn-shadow: rgba(245, 158, 11, 0.5);
+}
+.el-button--danger:not(.auth-submit) {
+  --btn-gradient: linear-gradient(135deg, #fb7185 0%, #f43f5e 100%);
+  --btn-shadow: rgba(244, 63, 94, 0.5);
+}
+.el-button--info:not(.auth-submit) {
+  --btn-gradient: linear-gradient(135deg, #8a97b0 0%, #5b6472 100%);
+  --btn-shadow: rgba(91, 100, 114, 0.45);
+}
+
+/* 描边 / 纯文字按钮同样实心化 */
+.el-button.is-plain:not(.auth-submit),
+.el-button.is-text:not(.auth-submit),
+.el-button.is-link:not(.auth-submit) {
+  background: var(--btn-gradient) !important;
+  border: none !important;
+  color: #fff !important;
+}
+
+/* 文字/链接按钮原本没有内边距，补成小号圆角按钮 */
+.el-button.is-text:not(.auth-submit),
+.el-button.is-link:not(.auth-submit) {
+  height: auto;
+  padding: 5px 12px !important;
+  border-radius: 8px !important;
+  font-size: 12px;
+}
+
+.el-button:not(.auth-submit):not(.is-disabled):hover {
+  transform: translateY(-1px);
+  filter: brightness(1.04);
+  box-shadow: 0 14px 26px -12px var(--btn-shadow);
+}
+.el-button:not(.auth-submit):not(.is-disabled):active {
+  transform: translateY(0) scale(0.99);
+  filter: brightness(0.97);
+  box-shadow: 0 6px 14px -10px var(--btn-shadow);
+}
+
+/* 表格单元格 .cell 自带 overflow:hidden，按钮 hover 上浮 1px 会被裁掉上边缘，
+   看起来像被表头/单元格盖住一条。表格内改为不做位移，仅保留亮度与阴影反馈。 */
+.el-table .el-button:not(.auth-submit):not(.is-disabled):hover,
+.el-table .el-button:not(.auth-submit):not(.is-disabled):active {
+  transform: none;
+}
+
+/* 禁用态：统一灰蓝，不再保留语义色 */
+.el-button:not(.auth-submit).is-disabled,
+.el-button:not(.auth-submit).is-disabled:hover {
+  background: #b9c5da !important;
+  color: #fff !important;
+  box-shadow: none;
+  transform: none;
+  filter: none;
+}
+
+.el-button.is-link:not(.auth-submit):hover {
+  text-decoration: none;
+}
+
+.el-input__wrapper,
+.el-textarea__inner,
+.el-select__wrapper {
+  border-radius: var(--radius-input);
+}
+
+.el-tag { border-radius: 6px; font-weight: 500; }
+
+.el-table {
+  --el-table-header-bg-color: #f7f9fd;
+  --el-table-header-text-color: #5b6472;
+  --el-table-row-hover-bg-color: #f4f7ff;
+  --el-table-border-color: #eef1f7;
+}
+.el-table th.el-table__cell { font-weight: 600; }
+/* 表头首尾单元格跟随圆角，避免卡片内出现方角 */
+.el-table th.el-table__cell:first-child { border-top-left-radius: 8px; }
+.el-table th.el-table__cell:last-child { border-top-right-radius: 8px; }
+
+.el-dialog { border-radius: var(--radius-panel); }
+.el-drawer { border-radius: var(--radius-panel) 0 0 var(--radius-panel); }
+.el-message-box { border-radius: var(--radius-panel); }
+.el-popper.is-light { border-radius: 12px; box-shadow: 0 14px 34px -14px rgba(24, 44, 96, 0.28); }
+.el-empty { padding: 26px 0; }
+
+/* ========== 页面切换过渡 ========== */
+.fade-slide-enter-active,
+.fade-slide-leave-active { transition: opacity 0.24s ease, transform 0.24s var(--ease); }
+.fade-slide-enter-from { opacity: 0; transform: translateY(12px); }
+.fade-slide-leave-to { opacity: 0; transform: translateY(-8px); }
