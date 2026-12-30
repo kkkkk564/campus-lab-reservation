@@ -16,7 +16,9 @@ import com.campus.lab.repository.UserRepository;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.cache.annotation.CacheEvict;
 import org.springframework.core.io.Resource;
+import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Isolation;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.time.LocalDate;
@@ -32,11 +34,9 @@ import java.util.stream.Collectors;
  *
  * <p>三条贯穿全类的约定，改动时任何一条都不能破坏：
  * <ul>
- *   <li><b>加锁顺序固定</b>：「先实验室行、再预约行」。create 与 review 必须一致，
- *       顺序颠倒或只锁一边都可能死锁 / 漏检；</li>
+ *   <li>统一按实验室配置、时段、预约记录的顺序加锁。</li>
  *   <li><b>占用口径</b>：只有 PENDING 与 APPROVED 占时段，REJECTED / CANCELLED 立即释放；</li>
- *   <li><b>状态口径</b>：库里只存 4 个原始状态，FINISHED 是展示层派生（APPROVED + 已过结束时间），
- *       列表筛选、大屏分布、前端标签必须用同一套判断。</li>
+ *   <li>WAITLISTED 只排队，递补成功才转为 PENDING。</li>
  * </ul>
  *
  * <p>所有写操作都带 {@code @CacheEvict(stats)}：大屏的待审批数、状态分布、使用时长都吃这份缓存。
@@ -44,9 +44,8 @@ import java.util.stream.Collectors;
 @Service
 public class ReservationService {
 
-    /** 预约主表：列表查询、行锁（审批时）、加锁冲突读 */
+    /** 预约主表：列表查询、行锁（审批时）、时段冲突校验 */
     private final ReservationRepository reservationRepository;
-    /** 只用于两件事：加实验室行锁（串行化入口）、读实验室状态与开放时间 */
     private final LabRepository labRepository;
     /** 组装 DTO 时补预约人姓名/院系；创建时确认用户仍然存在 */
     private final UserRepository userRepository;
@@ -67,12 +66,17 @@ public class ReservationService {
         this.maxAdvanceDays = maxAdvanceDays;
     }
 
+    public Map<String, Object> bookingWindow() {
+        LocalDate today = LocalDate.now();
+        return Map.of("today", today, "lastDate", ReservationWindow.latest(today, maxAdvanceDays),
+                "slots", ReservationSlots.all());
+    }
+
     /**
      * 创建预约（学生）。校验链按「越便宜越靠前」排列，尽量减少无谓查库：
      * 实验室可用 → 日期窗口 → 固定时段 → 开放时间 → 当天是否已过 → 容量 → 时段冲突 → 附件归属。
      *
-     * <p>并发要点：方法一进来就对实验室行加悲观写锁，同一实验室的 create / review 在此串行化，
-     * 把「先查冲突再插入」的竞态窗口关掉；冲突检测本身再用加锁读，双保险。
+     * <p>先共享锁定实验室配置，再独占申请的固定时段。
      *
      * <p>落库的 start/end 取 {@link ReservationSlots.Slot} 里的标准字符串，而不是请求原值 ——
      * 即使请求传了 "8:15" 这类等价写法，入库也统一成 "08:15"，保证字符串比较与展示一致。
@@ -81,10 +85,19 @@ public class ReservationService {
      * @param req    预约请求；attachmentKey 必须是通过 /api/uploads 上传、且属于本人的文件
      */
     @CacheEvict(cacheNames = "stats", allEntries = true)
-    @Transactional
+    @Transactional(isolation = Isolation.READ_COMMITTED)
     public ReservationDTO create(Long userId, ReservationCreateRequest req) {
-        // 先对实验室行加悲观写锁：同一实验室的预约创建/审批在此串行化，消除"先查后写"竞态
-        Lab lab = labRepository.findByIdForUpdate(req.labId())
+        return submit(userId, req, false);
+    }
+
+    @CacheEvict(cacheNames = "stats", allEntries = true)
+    @Transactional(isolation = Isolation.READ_COMMITTED)
+    public ReservationDTO joinWaitlist(Long userId, ReservationCreateRequest req) {
+        return submit(userId, req, true);
+    }
+
+    private ReservationDTO submit(Long userId, ReservationCreateRequest req, boolean waitlist) {
+        Lab lab = labRepository.findByIdForShare(req.labId())
                 .orElseThrow(() -> new BizException("实验室不存在"));
         if (!"OPEN".equals(lab.getStatus())) {
             throw new BizException("实验室当前不可预约（已关闭或维护中）");
@@ -117,7 +130,20 @@ public class ReservationService {
         if (lab.getCapacity() != null && req.headcount() > lab.getCapacity()) {
             throw new BizException("使用人数超过实验室容量（" + lab.getCapacity() + " 人）");
         }
-        checkConflict(lab.getId(), req.date(), start, end, null);
+        reservationRepository.lockSlot(lab.getId(), req.date(), slot.start());
+        if (!LocalDateTime.of(req.date(), start).isAfter(LocalDateTime.now())) {
+            throw new BizException("预约时段已开始");
+        }
+        boolean occupied = reservationRepository.overlaps(lab.getId(), req.date(), slot.start(), slot.end(), null);
+        if (occupied && !waitlist) {
+            throw new BizException("时段冲突：该实验室此时段已被占用，可选择候补");
+        }
+        if (waitlist && !occupied) {
+            throw new BizException("时段已空出，请直接提交预约");
+        }
+        if (waitlist && reservationRepository.hasApplication(lab.getId(), req.date(), slot.start(), slot.end(), userId)) {
+            throw new BizException("你已预约或候补该时段，请勿重复提交");
+        }
 
         User user = userRepository.findById(userId)
                 .orElseThrow(() -> new BizException("用户不存在"));
@@ -134,10 +160,13 @@ public class ReservationService {
         r.setStartTime(slot.start());
         r.setEndTime(slot.end());
         r.setHeadcount(req.headcount());
-        r.setStatus("PENDING");
+        r.setStatus(waitlist ? "WAITLISTED" : "PENDING");
         r.setAttachmentKey(req.attachmentKey());
         r.setAttachmentName(normalizeAttachmentName(req.attachmentName()));
-        r = reservationRepository.save(r);
+        reservationRepository.insert(r);
+        if (waitlist) {
+            r.setQueuePosition(reservationRepository.queuePosition(r.getId()));
+        }
         return ReservationDTO.of(r, lab, user);
     }
 
@@ -185,7 +214,7 @@ public class ReservationService {
      * @param status 展示态筛选，含派生的 FINISHED，口径见 {@link #matchStatus}
      */
     public PageResult<ReservationDTO> list(Long userId, String role, String scope, String status, LocalDate date,
-                                           int page, int size) {
+                                           int page, int size, Long reservationId, String keyword, String view) {
         List<Reservation> list;
         if ("all".equals(scope) && "ADMIN".equals(role)) {
             list = reservationRepository.findAllByOrderByDateDescStartTimeDesc();
@@ -197,11 +226,29 @@ public class ReservationService {
         Map<Long, User> users = userRepository.findAll().stream()
                 .collect(Collectors.toMap(User::getId, Function.identity()));
         List<ReservationDTO> all = list.stream()
+                .filter(r -> reservationId == null || reservationId.equals(r.getId()))
                 .filter(r -> date == null || date.equals(r.getDate()))
                 .filter(r -> matchStatus(r, status))
                 .map(r -> ReservationDTO.of(r, labs.get(r.getLabId()), users.get(r.getUserId())))
+                .filter(row -> containsKeyword(row, keyword))
                 .collect(Collectors.toList());
+        if ("upcoming".equals(view)) {
+            LocalDateTime now = LocalDateTime.now();
+            all.removeIf(row -> !"APPROVED".equals(row.status())
+                    || !LocalDateTime.of(row.date(), LocalTime.parse(row.startTime())).isAfter(now));
+            all.sort(java.util.Comparator.comparing(ReservationDTO::date)
+                    .thenComparing(ReservationDTO::startTime));
+        } else if ("promotions".equals(view)) {
+            all.removeIf(row -> row.promotedAt() == null);
+            all.sort(java.util.Comparator.comparing(ReservationDTO::promotedAt).reversed());
+        }
         return PageResult.of(all, page, size);
+    }
+
+    private boolean containsKeyword(ReservationDTO row, String keyword) {
+        if (keyword == null || keyword.isBlank()) return true;
+        String text = String.join(" ", row.title(), row.labName(), row.room(), row.name(), row.username());
+        return text.toLowerCase(java.util.Locale.ROOT).contains(keyword.trim().toLowerCase(java.util.Locale.ROOT));
     }
 
     /**
@@ -209,7 +256,7 @@ public class ReservationService {
      * <ul>
      *   <li>FINISHED：APPROVED 且结束时间已过（派生状态）</li>
      *   <li>APPROVED：APPROVED 且尚未结束（即展示层仍为「已生效」）</li>
-     *   <li>PENDING / REJECTED / CANCELLED：原始状态</li>
+     *   <li>WAITLISTED / PENDING / REJECTED / CANCELLED：原始状态</li>
      * </ul>
      * 「已完成」由 APPROVED 派生而来，APPROVED 若不排除已完成，两个口径会互相重叠，
      * 导致按「已生效」筛选时把已完成的记录也带出来。
@@ -230,21 +277,23 @@ public class ReservationService {
     /**
      * 取消预约（本人或管理员）。
      *
-     * <p>三条判据与前端 {@code cancellable} 严格对齐：状态是 PENDING/APPROVED、
+     * <p>三条判据与前端 {@code cancellable} 严格对齐：状态是 WAITLISTED/PENDING/APPROVED、
      * 日期不早于今天、当天则当前时刻早于开始时间。少一条就会出现
      * 「前端能点、后端报错」或反过来的错位。
      *
-     * <p>取消后状态变 CANCELLED，冲突查询不再把它算作占用，时段立即释放。
+     * <p>取消占用后，在同一事务内尝试递补；退出候补只更新本人记录。
      */
     @CacheEvict(cacheNames = "stats", allEntries = true)
-    @Transactional
+    @Transactional(isolation = Isolation.READ_COMMITTED)
     public void cancel(Long userId, String role, Long id) {
-        Reservation r = reservationRepository.findById(id)
-                .orElseThrow(() -> new BizException("预约不存在"));
+        Reservation snapshot = lookup(id);
+        Lab lab = lockSlot(snapshot);
+        Reservation r = lockReservation(id);
         if (!"ADMIN".equals(role) && !r.getUserId().equals(userId)) {
             throw new BizException("只能取消自己的预约");
         }
-        if (!"PENDING".equals(r.getStatus()) && !"APPROVED".equals(r.getStatus())) {
+        boolean waiting = "WAITLISTED".equals(r.getStatus());
+        if (!waiting && !"PENDING".equals(r.getStatus()) && !"APPROVED".equals(r.getStatus())) {
             throw new BizException("当前状态不可取消");
         }
         if (r.getDate().isBefore(LocalDate.now())) {
@@ -254,45 +303,46 @@ public class ReservationService {
             throw new BizException("预约已开始或已结束，无法取消");
         }
         r.setStatus("CANCELLED");
-        reservationRepository.save(r);
+        reservationRepository.update(r);
+        if (!waiting) {
+            promote(lab, r);
+        }
     }
 
     /**
      * 审批预约（管理员）。只有三种合法输入，其余一律拒绝：
      * <ol>
-     *   <li>PENDING + approve：二次冲突检测通过后置 APPROVED；</li>
+     *   <li>PENDING + approve：尚未开始且二次冲突检测通过后置 APPROVED；</li>
      *   <li>PENDING + reject：置 REJECTED；</li>
      *   <li>APPROVED + reject 且尚未开始：重新驳回，撤销已生效的审批，时段立即释放。</li>
      * </ol>
      * APPROVED + approve 显式报错而不是静默成功 —— 让调用方知道点错了，而不是以为又生效了一次。
      *
-     * <p>锁顺序与 create 一致：先实验室行、再预约行。锁内必须用 {@code locked} 重读，
-     * 否则拿到的是加锁前的旧快照，二次冲突检测会漏掉刚提交的预约。
-     *
      * @param adminName 审批人姓名，写入 reviewed_by；重新驳回会覆盖上一次的审批人
      */
     @CacheEvict(cacheNames = "stats", allEntries = true)
-    @Transactional
+    @Transactional(isolation = Isolation.READ_COMMITTED)
     public void review(String adminName, Long id, ReviewRequest req) {
         boolean approve = "approve".equals(req.action());
         if (!approve && !"reject".equals(req.action())) {
             throw new BizException("action 仅支持 approve / reject");
         }
-        Reservation r = reservationRepository.findById(id)
-                .orElseThrow(() -> new BizException("预约不存在"));
-        // 与 create 保持相同加锁顺序（先实验室行、后预约行），避免死锁；
-        // 实验室行锁保证同一实验室的审批互相串行，锁内重读可看到刚提交的冲突预约
-        Lab lab = labRepository.findByIdForUpdate(r.getLabId())
-                .orElseThrow(() -> new BizException("关联实验室不存在"));
-        Reservation locked = reservationRepository.findByIdForUpdate(id)
-                .orElseThrow(() -> new BizException("预约不存在"));
+        Lab lab = lockSlot(lookup(id));
+        Reservation locked = lockReservation(id);
+        // 等锁期间可能跨过开始时间，截止判断与审批记录使用同一时刻。
+        LocalDateTime reviewedAt = LocalDateTime.now();
         if ("PENDING".equals(locked.getStatus())) {
             if (approve) {
+                if (!notStarted(locked, reviewedAt)) {
+                    throw new BizException("预约时段已开始，无法通过审批");
+                }
                 if (!"OPEN".equals(lab.getStatus())) {
                     throw new BizException("实验室当前不可用（已关闭或维护中），建议驳回");
                 }
-                checkConflict(locked.getLabId(), locked.getDate(),
-                        parse(locked.getStartTime()), parse(locked.getEndTime()), locked.getId());
+                if (reservationRepository.overlaps(locked.getLabId(), locked.getDate(),
+                        locked.getStartTime(), locked.getEndTime(), id)) {
+                    throw new BizException("时段冲突：该实验室此时段已被占用");
+                }
                 locked.setStatus("APPROVED");
             } else {
                 locked.setStatus("REJECTED");
@@ -303,57 +353,90 @@ public class ReservationService {
             if (approve) {
                 throw new BizException("该预约已通过审批，无需重复通过");
             }
-            if (!notStarted(locked)) {
+            if (!notStarted(locked, reviewedAt)) {
                 throw new BizException("预约已开始或已结束，不能再驳回");
             }
-            // 驳回后该时段立即释放，后续同实验室的冲突校验不再把它算作占用（status 不再属于 PENDING/APPROVED）
             locked.setStatus("REJECTED");
         } else {
             throw new BizException("仅待审批或未开始的已通过预约可以操作");
         }
         locked.setReviewComment(req.comment());
         locked.setReviewedBy(adminName);
-        locked.setReviewedAt(LocalDateTime.now());
-        reservationRepository.save(locked);
+        locked.setReviewedAt(reviewedAt);
+        reservationRepository.update(locked);
+        if (!approve) {
+            promote(lab, locked);
+        }
     }
 
-    /** 预约是否「还没开始」：过期日期视为已开始过；今天则比较当前时刻与开始时间。 */
-    private boolean notStarted(Reservation r) {
-        LocalDate today = LocalDate.now();
-        if (r.getDate().isAfter(today)) {
-            return true;
-        }
-        if (r.getDate().isBefore(today)) {
-            return false;
-        }
-        return LocalTime.now().isBefore(parse(r.getStartTime()));
+    private boolean notStarted(Reservation r, LocalDateTime now) {
+        return now.isBefore(LocalDateTime.of(r.getDate(), parse(r.getStartTime())));
     }
 
-    /**
-     * 时段重叠检测。区间 [start,end) 与 [s,e) 重叠的充要条件是 {@code start < e && s < end}，
-     * 严格小于保证「上一场 09:50 结束、下一场 09:50 开始」不被误判为冲突。
-     *
-     * <p>必须用加锁读（SELECT ... FOR UPDATE）而不是普通查询：REPEATABLE READ 下普通读
-     * 看到的是事务开始时的快照，并发事务刚插入的冲突预约看不见，会导致双占位落库。
-     *
-     * @param excludeId 审批时传自身 id，避免「自己和自己冲突」
-     */
-    private void checkConflict(Long labId, LocalDate date, LocalTime start, LocalTime end, Long excludeId) {
-        // 加锁读（SELECT ... FOR UPDATE）：读取最新已提交数据并在索引区间上加锁，
-        // 即使并发事务刚插入冲突预约，这里也能看到，防止双占位落库
-        List<Reservation> list = reservationRepository
-                .findActiveByLabAndDateForUpdate(labId, date, List.of("PENDING", "APPROVED"));
-        for (Reservation r : list) {
-            if (excludeId != null && excludeId.equals(r.getId())) {
+    // 与释放占用同一事务。旧预约可能横跨多个固定时段，每个时段独立递补。
+    private void promote(Lab lab, Reservation released) {
+        for (var slot : ReservationSlots.all()) {
+            if (slot.start().compareTo(released.getEndTime()) >= 0
+                    || slot.end().compareTo(released.getStartTime()) <= 0) {
                 continue;
             }
-            LocalTime s = parse(r.getStartTime());
-            LocalTime e = parse(r.getEndTime());
-            if (start.isBefore(e) && s.isBefore(end)) {
-                throw new BizException("时段冲突：该实验室 " + r.getStartTime() + " - " + r.getEndTime()
-                        + " 已被占用（" + r.getTitle() + "）");
+            if (reservationRepository.overlaps(lab.getId(), released.getDate(), slot.start(), slot.end(), null)) {
+                continue;
+            }
+            while (true) {
+                Reservation next = reservationRepository.firstWaiting(lab.getId(), released.getDate(), slot.start())
+                        .orElse(null);
+                if (next == null) break;
+                String reason = ineligibleReason(lab, next);
+                if (reason == null) {
+                    next.setStatus("PENDING");
+                    next.setPromotedAt(LocalDateTime.now());
+                    reservationRepository.update(next);
+                    break;
+                }
+                next.setStatus("CANCELLED");
+                next.setReviewComment(reason);
+                reservationRepository.update(next);
             }
         }
+    }
+
+    private String ineligibleReason(Lab lab, Reservation next) {
+        if (!"OPEN".equals(lab.getStatus())) return "候补结束：实验室不可用";
+        if (next.getStartTime().compareTo(lab.getOpenTime()) < 0 || next.getEndTime().compareTo(lab.getCloseTime()) > 0) {
+            return "候补结束：实验室开放时间已调整";
+        }
+        if (lab.getCapacity() != null && next.getHeadcount() > lab.getCapacity()) return "候补结束：容量不足";
+        User user = userRepository.findById(next.getUserId()).orElse(null);
+        if (user == null || !Boolean.TRUE.equals(user.getActive())) return "候补结束：账号已停用";
+        if (!fileStorageService.ownedBy(next.getAttachmentKey(), next.getUserId())) return "候补结束：同意书失效";
+        return notStarted(next, LocalDateTime.now()) ? null : "时段已开始，候补结束";
+    }
+
+    @Scheduled(fixedDelay = 60000)
+    @Transactional(isolation = Isolation.READ_COMMITTED)
+    @CacheEvict(cacheNames = "stats", allEntries = true, condition = "#result > 0")
+    public int expireWaitlist() {
+        LocalDateTime now = LocalDateTime.now();
+        return reservationRepository.expireWaiting(now.toLocalDate(), now.toLocalTime().withSecond(0).withNano(0).toString());
+    }
+
+    private Reservation lookup(Long id) {
+        return reservationRepository.findById(id).orElseThrow(() -> new BizException("预约不存在"));
+    }
+
+    private Reservation lockReservation(Long id) {
+        return reservationRepository.findByIdForUpdate(id).orElseThrow(() -> new BizException("预约不存在"));
+    }
+
+    // 老数据可能横跨多个固定时段，修改这类记录时独占实验室，避免与任一重叠申请交错。
+    private Lab lockSlot(Reservation r) {
+        boolean fixed = ReservationSlots.find(r.getStartTime(), r.getEndTime()).isPresent();
+        Lab lab = (fixed ? labRepository.findByIdForShare(r.getLabId())
+                         : labRepository.findByIdForUpdate(r.getLabId()))
+                .orElseThrow(() -> new BizException("关联实验室不存在"));
+        reservationRepository.lockSlot(r.getLabId(), r.getDate(), r.getStartTime());
+        return lab;
     }
 
     /** 结束时刻是否已过。列表的 FINISHED/APPROVED 筛选都依赖它，必须与前端 displayStatus 同口径。 */

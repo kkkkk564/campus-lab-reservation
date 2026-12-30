@@ -1,0 +1,59 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.campus.lab.repository.UserRepository">
+    <insert id="insert" useGeneratedKeys="true" keyProperty="id">
+        INSERT INTO sys_user (
+            username, password, name, role,
+            token_version, department, phone, email,
+            active, created_at
+        ) VALUES (
+            #{username}, #{password}, #{name}, #{role},
+            #{tokenVersion}, #{department}, #{phone}, #{email},
+            #{active}, #{createdAt}
+        )
+    </insert>
+
+    <update id="update">
+        UPDATE sys_user
+        SET username = #{username}, password = #{password}, name = #{name}, role = #{role},
+            token_version = #{tokenVersion}, department = #{department}, phone = #{phone}, email = #{email},
+            active = #{active}, created_at = #{createdAt}
+        WHERE id = #{id}
+    </update>
+
+    <delete id="deleteById">
+        DELETE FROM sys_user WHERE id = #{id}
+    </delete>
+
+    <select id="findById" resultType="User">
+        SELECT * FROM sys_user
+        WHERE id = #{id}
+    </select>
+
+    <select id="count" resultType="long">
+        SELECT COUNT(*) FROM sys_user
+    </select>
+
+    <select id="existsById" resultType="boolean">
+        SELECT EXISTS(SELECT 1 FROM sys_user WHERE id = #{id})
+    </select>
+
+    <select id="findAll" resultType="User">
+        SELECT * FROM sys_user
+    </select>
+
+    <select id="findByUsername" resultType="User">
+        SELECT * FROM sys_user
+        WHERE username = #{username}
+    </select>
+
+    <select id="countByActiveTrue" resultType="long">
+        SELECT COUNT(*) FROM sys_user WHERE active = TRUE
+    </select>
+
+    <select id="findByNameContainingIgnoreCaseOrUsernameContainingIgnoreCase" resultType="User">
+        SELECT * FROM sys_user
+        WHERE LOCATE(LOWER(#{name}), LOWER(name)) > 0
+           OR LOCATE(LOWER(#{username}), LOWER(username)) > 0
+    </select>
+</mapper>

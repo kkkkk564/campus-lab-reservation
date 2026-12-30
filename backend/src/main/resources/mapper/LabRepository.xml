@@ -1,0 +1,55 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.campus.lab.repository.LabRepository">
+    <insert id="insert" useGeneratedKeys="true" keyProperty="id">
+        INSERT INTO lab (
+            code, name, building, room,
+            category, capacity, manager, phone,
+            open_time, close_time, status, description,
+            equipment, created_at
+        ) VALUES (
+            #{code}, #{name}, #{building}, #{room},
+            #{category}, #{capacity}, #{manager}, #{phone},
+            #{openTime}, #{closeTime}, #{status}, #{description},
+            #{equipment}, #{createdAt}
+        )
+    </insert>
+
+    <update id="update">
+        UPDATE lab
+        SET code = #{code}, name = #{name}, building = #{building}, room = #{room},
+            category = #{category}, capacity = #{capacity}, manager = #{manager}, phone = #{phone},
+            open_time = #{openTime}, close_time = #{closeTime}, status = #{status}, description = #{description},
+            equipment = #{equipment}, created_at = #{createdAt}
+        WHERE id = #{id}
+    </update>
+
+    <delete id="deleteById">
+        DELETE FROM lab WHERE id = #{id}
+    </delete>
+
+    <select id="findById" resultType="Lab">
+        SELECT * FROM lab
+        WHERE id = #{id}
+    </select>
+
+    <select id="count" resultType="long">
+        SELECT COUNT(*) FROM lab
+    </select>
+
+    <select id="existsById" resultType="boolean">
+        SELECT EXISTS(SELECT 1 FROM lab WHERE id = #{id})
+    </select>
+
+    <select id="findAll" resultType="Lab">
+        SELECT * FROM lab
+    </select>
+
+    <select id="findByIdForUpdate" resultType="Lab">
+        SELECT * FROM lab
+        WHERE id = #{id} FOR UPDATE
+    </select>
+    <select id="findByIdForShare" resultType="Lab">
+        SELECT * FROM lab WHERE id = #{id} FOR SHARE
+    </select>
+</mapper>

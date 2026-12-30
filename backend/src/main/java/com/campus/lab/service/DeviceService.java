@@ -116,7 +116,8 @@ public class DeviceService {
         checkLab(d.getLabId());
         validateFields(d);
         fillDefault(d);
-        return DeviceDTO.of(deviceRepository.save(d), labRepository.findById(d.getLabId()).orElse(null));
+        deviceRepository.insert(d);
+        return DeviceDTO.of(d, labRepository.findById(d.getLabId()).orElse(null));
     }
 
     /**
@@ -151,7 +152,8 @@ public class DeviceService {
         d.setPurchaseDate(body.getPurchaseDate());
         d.setPrice(body.getPrice());
         d.setRemark(body.getRemark());
-        return DeviceDTO.of(deviceRepository.save(d), labRepository.findById(d.getLabId()).orElse(null));
+        deviceRepository.update(d);
+        return DeviceDTO.of(d, labRepository.findById(d.getLabId()).orElse(null));
     }
 
     /**
@@ -198,7 +200,7 @@ public class DeviceService {
         d.setFaultDesc(req.description());
         d.setReportBy(reporter);
         d.setReportAt(LocalDateTime.now());
-        deviceRepository.save(d);
+        deviceRepository.update(d);
     }
 
     /**
@@ -220,7 +222,7 @@ public class DeviceService {
                 .orElseThrow(() -> new BizException("设备不存在"));
         d.setStatus("NORMAL");
         clearFault(d);
-        deviceRepository.save(d);
+        deviceRepository.update(d);
     }
 
     /**

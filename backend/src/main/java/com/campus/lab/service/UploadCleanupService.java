@@ -39,7 +39,7 @@ public class UploadCleanupService {
      * 启动完成后跑一次。
      *
      * 用 {@link ApplicationReadyEvent} 而不是 {@code @PostConstruct}：
-     * 后者执行时数据源 / JPA 未必就绪，查「被引用的 key」会直接失败；
+     * 后者执行时数据源 / MyBatis 未必就绪，查「被引用的 key」会直接失败；
      * 选 ApplicationReadyEvent 也保证不会拖慢启动过程本身（此时端口已可用）。
      */
     @EventListener(ApplicationReadyEvent.class)

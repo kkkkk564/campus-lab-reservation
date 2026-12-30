@@ -46,6 +46,11 @@ public class ReservationController {
         this.reservationService = reservationService;
     }
 
+    @GetMapping("/window")
+    public Result<java.util.Map<String, Object>> window() {
+        return Result.ok(reservationService.bookingWindow());
+    }
+
     /**
      * 预约分页列表，「我的预约」与「预约审批」两个页面共用。
      *
@@ -63,11 +68,14 @@ public class ReservationController {
                                                    @RequestParam(required = false) String status,
                                                    @RequestParam(required = false)
                                                    @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate date,
+                                                   @RequestParam(required = false) Long reservationId,
+                                                   @RequestParam(required = false) String keyword,
+                                                   @RequestParam(required = false) String view,
                                                    @RequestParam(defaultValue = "1") int page,
                                                    @RequestParam(defaultValue = "10") int size,
                                                    HttpServletRequest request) {
         return Result.ok(reservationService.list(Auths.userId(request), Auths.role(request),
-                scope, status, date, page, size));
+                scope, status, date, page, size, reservationId, keyword, view));
     }
 
     /**
@@ -84,6 +92,13 @@ public class ReservationController {
     public Result<ReservationDTO> create(@Valid @RequestBody ReservationCreateRequest req,
                                          HttpServletRequest request) {
         return Result.ok(reservationService.create(Auths.userId(request), req));
+    }
+
+    /** 仅在用户明确选择候补时入队。普通预约接口仍会返回时段冲突。 */
+    @PostMapping("/waitlist")
+    public Result<ReservationDTO> waitlist(@Valid @RequestBody ReservationCreateRequest req,
+                                           HttpServletRequest request) {
+        return Result.ok(reservationService.joinWaitlist(Auths.userId(request), req));
     }
 
     /**

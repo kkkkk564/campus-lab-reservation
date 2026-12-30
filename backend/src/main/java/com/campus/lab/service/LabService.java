@@ -26,7 +26,7 @@ import java.util.stream.Collectors;
  * 实验室业务层：列表 / 详情查询、管理端 CRUD，以及**实时状态聚合引擎**。
  *
  * <p>三个依赖各有分工：{@link LabRepository} 同时是预约链路的行锁入口
- * （create/review 先锁实验室行再锁预约行），{@link ReservationRepository} 提供
+ * （预约先共享锁定实验室配置，再独占时段），{@link ReservationRepository} 提供
  * 当日有效预约、周表区间查询、删除守卫与容量校验所需的计数，
  * {@link DeviceRepository} 只用于设备数/故障数的批量聚合。
  *
@@ -37,7 +37,7 @@ import java.util.stream.Collectors;
 @Service
 public class LabService {
 
-    /** 实验室主表；findByIdForUpdate 是预约/审批串行化的第一把锁 */
+    /** 实验室主表；修改配置前先锁定实验室 */
     private final LabRepository labRepository;
     /** 仅用于删除守卫的设备计数与列表页的设备总数/故障数聚合 */
     private final DeviceRepository deviceRepository;
@@ -90,7 +90,7 @@ public class LabService {
     /**
      * 某实验室某天的时刻表：只取 PENDING/APPROVED，已驳回/已取消不占位。
      *
-     * <p>前端用它渲染当日占用，并据此把预约弹窗里冲突的时段置灰。
+     * <p>前端用它渲染当日占用，并在预约弹窗中标注可候补时段。
      * 这里给 {@link ReservationDTO#of} 传的 user 是 null —— 时刻表只展示
      * 「哪个时段被占」，不需要暴露预约人信息。
      */
@@ -137,7 +137,8 @@ public class LabService {
         // 少了这一层，绕过前端直接调接口就能造出「22:00 开、08:00 关」的实验室，
         // 此后该实验室的任何预约都会被「预约时间须在开放时间 X - Y 之内」永久拒绝。
         validateSchedule(lab);
-        return toDTOs(List.of(labRepository.save(lab)), LocalDate.now()).get(0);
+        labRepository.insert(lab);
+        return toDTOs(List.of(lab), LocalDate.now()).get(0);
     }
 
     /**
@@ -152,7 +153,7 @@ public class LabService {
     @CacheEvict(cacheNames = "stats", allEntries = true)
     @Transactional
     public LabDTO update(Long id, Lab body) {
-        Lab lab = labRepository.findById(id)
+        Lab lab = labRepository.findByIdForUpdate(id)
                 .orElseThrow(() -> new BizException("实验室不存在"));
         checkCode(body.getCode(), id);
         validateFields(body);
@@ -180,7 +181,8 @@ public class LabService {
         lab.setEquipment(body.getEquipment());
         // 默认值已填入，此处再校验一次：与 create 走同一套规则，防止改出非法时段/容量
         validateSchedule(lab);
-        return toDTOs(List.of(labRepository.save(lab)), LocalDate.now()).get(0);
+        labRepository.update(lab);
+        return toDTOs(List.of(lab), LocalDate.now()).get(0);
     }
 
     /**
@@ -195,10 +197,10 @@ public class LabService {
         if (!"OPEN".equals(status) && !"CLOSED".equals(status) && !"MAINTENANCE".equals(status)) {
             throw new BizException("状态不合法，仅支持 OPEN / CLOSED / MAINTENANCE");
         }
-        Lab lab = labRepository.findById(id)
+        Lab lab = labRepository.findByIdForUpdate(id)
                 .orElseThrow(() -> new BizException("实验室不存在"));
         lab.setStatus(status);
-        labRepository.save(lab);
+        labRepository.update(lab);
     }
 
     /**
@@ -211,7 +213,7 @@ public class LabService {
     @CacheEvict(cacheNames = "stats", allEntries = true)
     @Transactional
     public void delete(Long id) {
-        if (!labRepository.existsById(id)) {
+        if (labRepository.findByIdForUpdate(id).isEmpty()) {
             throw new BizException("实验室不存在");
         }
         // 全量校验（含历史与未来日期），防止删除后预约悬挂
@@ -282,10 +284,10 @@ public class LabService {
 
         // index 0 = 设备总数, index 1 = 故障+维修中数量
         Map<Long, long[]> deviceAgg = new HashMap<>();
-        for (Object[] row : deviceRepository.countGroupedByLabAndStatus(ids)) {
-            Long labId = (Long) row[0];
-            String st = (String) row[1];
-            long cnt = ((Number) row[2]).longValue();
+        for (var row : deviceRepository.countGroupedByLabAndStatus(ids)) {
+            Long labId = row.labId();
+            String st = row.status();
+            long cnt = row.total();
             long[] agg = deviceAgg.computeIfAbsent(labId, k -> new long[2]);
             agg[0] += cnt;
             if ("FAULTY".equals(st) || "REPAIRING".equals(st)) {

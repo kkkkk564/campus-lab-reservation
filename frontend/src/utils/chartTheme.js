@@ -8,7 +8,7 @@
    和 assets/styles.css 的 token 一一对应，改主题只需改这两个文件。
 
    品牌色分工（与登录页保持一致）：
-   - brand  #4f7cff  图表主数据色（柱、条、折线），比按钮蓝再深一点，
+   - brand  #4285f4  图表主数据色（柱、条、折线），比按钮蓝再深一点，
                      保证在浅蓝背景与白色卡片上都有足够对比度
    - brandBright #5786fe  高亮 / 次要数据 / 标记点
    - brandSoft  #e6ecff  数据底色块（如表格里的进度底）
@@ -16,7 +16,7 @@
 
 export const brand = {
   /* 主数据色：柱状图、排行条、折线 */
-  main: '#4f7cff',
+  main: '#4285f4',
   /* 与登录页主色一致的高亮色 */
   bright: '#5786fe',
   /* 主数据色的浅色变体：面积图渐变收尾、次级序列 */
@@ -36,9 +36,9 @@ export const ink = {
 
 /* 语义色：与 styles.css 的 EP 语义色保持一致（高饱和，登录页同款） */
 export const semantic = {
-  success: '#12b76a',
-  warning: '#f59e0b',
-  danger: '#f43f5e',
+  success: '#34a853',
+  warning: '#f9ab00',
+  danger: '#ea4335',
   info: '#94a3b8'
 }
 
@@ -53,12 +53,13 @@ export const STATUS_COLORS = {
   已生效: semantic.success,
   待审批: semantic.warning,
   已驳回: semantic.danger,
+  候补中: '#9283e7',
   已取消: '#dfe4f2'
 }
 
 /**
  * 取预约状态对应的颜色。
- * @param {string} name 中文状态名（已完成 / 已生效 / 待审批 / 已驳回 / 已取消）
+ * @param {string} name 中文状态名（已完成 / 已生效 / 待审批 / 已驳回 / 已取消 / 候补中）
  * @returns {string} 十六进制色值；未知状态（含后端新增状态未登记）退回品牌主色
  */
 export function statusColor(name) {

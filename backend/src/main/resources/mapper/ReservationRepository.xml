@@ -1,0 +1,173 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.campus.lab.repository.ReservationRepository">
+    <insert id="insert" useGeneratedKeys="true" keyProperty="id">
+        INSERT INTO reservation (
+            lab_id, user_id, title, purpose,
+            `date`, start_time, end_time, headcount,
+            status, review_comment, reviewed_by, reviewed_at,
+            attachment_name, attachment_key, created_at
+        ) VALUES (
+            #{labId}, #{userId}, #{title}, #{purpose},
+            #{date}, #{startTime}, #{endTime}, #{headcount},
+            #{status}, #{reviewComment}, #{reviewedBy}, #{reviewedAt},
+            #{attachmentName}, #{attachmentKey}, #{createdAt}
+        )
+    </insert>
+
+    <update id="update">
+        UPDATE reservation
+        SET lab_id = #{labId}, user_id = #{userId}, title = #{title}, purpose = #{purpose},
+            `date` = #{date}, start_time = #{startTime}, end_time = #{endTime}, headcount = #{headcount},
+            status = #{status}, review_comment = #{reviewComment}, reviewed_by = #{reviewedBy}, reviewed_at = #{reviewedAt},
+            attachment_name = #{attachmentName}, attachment_key = #{attachmentKey}, created_at = #{createdAt},
+            promoted_at = #{promotedAt}
+        WHERE id = #{id}
+    </update>
+
+    <!-- 与 firstWaiting 的 ORDER BY id 一致，先计算全队顺序，再对申请人筛选。 -->
+    <sql id="position">
+        CASE WHEN r.status = 'WAITLISTED' THEN (
+            SELECT COUNT(*) FROM reservation w
+            WHERE w.lab_id = r.lab_id AND w.`date` = r.`date` AND w.start_time = r.start_time
+              AND w.status = 'WAITLISTED' AND w.id &lt;= r.id
+        ) END
+    </sql>
+
+    <select id="queuePosition" resultType="long">
+        SELECT <include refid="position"/> FROM reservation r WHERE r.id = #{id}
+    </select>
+
+    <select id="findById" resultType="Reservation">
+        SELECT * FROM reservation
+        WHERE id = #{id}
+    </select>
+
+    <select id="count" resultType="long">
+        SELECT COUNT(*) FROM reservation
+    </select>
+
+    <select id="findByLabIdAndDateAndStatusIn" resultType="Reservation">
+        SELECT * FROM reservation
+        WHERE lab_id = #{labId} AND `date` = #{date} AND status IN <foreach collection="statuses" item="status" open="(" separator="," close=")">
+            #{status}
+        </foreach>
+    </select>
+
+    <select id="findByLabIdInAndDateAndStatusIn" resultType="Reservation">
+        SELECT * FROM reservation
+        WHERE lab_id IN <foreach collection="labIds" item="labId" open="(" separator="," close=")">
+            #{labId}
+        </foreach>
+        AND `date` = #{date} AND status IN <foreach collection="statuses" item="status" open="(" separator="," close=")">
+            #{status}
+        </foreach>
+    </select>
+
+    <select id="findByLabIdAndDateOrderByIdAsc" resultType="Reservation">
+        SELECT * FROM reservation
+        WHERE lab_id = #{labId} AND `date` = #{date} ORDER BY id
+    </select>
+
+    <select id="findByLabIdAndDateGreaterThanEqualAndStatusIn" resultType="Reservation">
+        SELECT * FROM reservation
+        WHERE lab_id = #{labId} AND `date` >= #{date} AND status IN <foreach collection="statuses" item="status" open="(" separator="," close=")">
+            #{status}
+        </foreach>
+    </select>
+
+    <select id="findByLabIdAndDateBetweenAndStatusIn" resultType="Reservation">
+        SELECT * FROM reservation
+        WHERE lab_id = #{labId} AND `date` BETWEEN #{start} AND #{end} AND status IN <foreach collection="statuses" item="status" open="(" separator="," close=")">
+            #{status}
+        </foreach>
+    </select>
+
+    <select id="findByUserIdOrderByDateDescStartTimeDesc" resultType="Reservation">
+        SELECT r.*, <include refid="position"/> AS queue_position FROM reservation r
+        WHERE user_id = #{userId} ORDER BY `date` DESC, start_time DESC, id DESC
+    </select>
+
+    <select id="findAllByOrderByDateDescStartTimeDesc" resultType="Reservation">
+        SELECT r.*, <include refid="position"/> AS queue_position FROM reservation r
+        ORDER BY `date` DESC, start_time DESC, id DESC
+    </select>
+
+    <select id="findByDateBetweenOrderByDateAsc" resultType="Reservation">
+        SELECT * FROM reservation
+        WHERE `date` BETWEEN #{start} AND #{end} ORDER BY `date`
+    </select>
+
+    <select id="findByDate" resultType="Reservation">
+        SELECT * FROM reservation
+        WHERE `date` = #{date}
+    </select>
+
+    <select id="countByStatus" resultType="long">
+        SELECT COUNT(*) FROM reservation WHERE status = #{status}
+    </select>
+
+    <select id="countByLabId" resultType="long">
+        SELECT COUNT(*) FROM reservation WHERE lab_id = #{labId}
+    </select>
+
+    <select id="countByUserId" resultType="long">
+        SELECT COUNT(*) FROM reservation WHERE user_id = #{userId}
+    </select>
+
+    <select id="findAllAttachmentKeys" resultType="String">
+        SELECT attachment_key FROM reservation WHERE attachment_key IS NOT NULL
+    </select>
+
+    <select id="countGroupedByStatus" resultType="StatusTotal">
+        SELECT status, COUNT(*) AS total FROM reservation GROUP BY status
+    </select>
+
+    <select id="findApprovedDateAndEndTime" resultType="com.campus.lab.repository.ReservationRepository$ApprovedEnd">
+        SELECT `date`, end_time FROM reservation WHERE status = 'APPROVED'
+    </select>
+
+    <select id="findByIdForUpdate" resultType="Reservation">
+        SELECT * FROM reservation
+        WHERE id = #{id} FOR UPDATE
+    </select>
+
+    <!-- The upsert takes an exclusive record lock even when the row already exists. -->
+    <insert id="lockSlot">
+        INSERT INTO reservation_slot (lab_id, slot_date, start_time)
+        VALUES (#{labId}, #{date}, #{start})
+        ON DUPLICATE KEY UPDATE start_time = #{start}
+    </insert>
+
+    <select id="overlaps" resultType="boolean">
+        SELECT EXISTS (
+            SELECT 1 FROM reservation
+            WHERE lab_id = #{labId} AND `date` = #{date}
+              AND status IN ('PENDING', 'APPROVED')
+              AND start_time &lt; #{end} AND end_time > #{start}
+            <if test="excludeId != null">AND id != #{excludeId}</if>
+        )
+    </select>
+
+    <select id="hasApplication" resultType="boolean">
+        SELECT EXISTS (
+            SELECT 1 FROM reservation
+            WHERE lab_id = #{labId} AND `date` = #{date} AND user_id = #{userId}
+              AND status IN ('WAITLISTED', 'PENDING', 'APPROVED')
+              AND start_time &lt; #{end} AND end_time > #{start}
+        )
+    </select>
+
+    <select id="firstWaiting" resultType="Reservation">
+        SELECT * FROM reservation
+        WHERE lab_id = #{labId} AND `date` = #{date} AND start_time = #{start}
+          AND status = 'WAITLISTED'
+        ORDER BY id LIMIT 1 FOR UPDATE
+    </select>
+
+    <update id="expireWaiting">
+        UPDATE reservation SET status = 'CANCELLED', review_comment = '时段已开始，候补结束'
+        WHERE status = 'WAITLISTED'
+          AND (`date` &lt; #{today} OR (`date` = #{today} AND start_time &lt;= #{time}))
+    </update>
+</mapper>

@@ -124,7 +124,8 @@ export const api = {
      前端据此把与该天预约区间重叠的固定时段置灰，后端提交时仍会最终校验 */
   labTimetable: (id, date) => http.get(`/labs/${id}/timetable`, { params: { date } }),
   /* 周预约表：start 为周一（YYYY-MM-DD），返回 7 天内的 PENDING/APPROVED 预约 */
-  labWeek: (id, start) => http.get(`/labs/${id}/week`, { params: { start } }),
+  bookingWindow: (opts) => http.get('/reservations/window',opts),
+  labWeek: (id, start, opts) => http.get(`/labs/${id}/week`, { params: { start }, ...opts }),
   createLab: (data) => http.post('/labs', data),
   updateLab: (id, data) => http.put(`/labs/${id}`, data),
   /* 起停用实验室：状态走 query 参数（后端 @RequestParam），body 显式传 null */
@@ -147,8 +148,9 @@ export const api = {
   /* ---- 预约 ---- */
 
   /* 预约列表：学生只看自己的，管理员看全部（由后端按角色裁剪，前端不传 userId） */
-  reservations: (params) => http.get('/reservations', { params }),
+  reservations: (params, opts) => http.get('/reservations', { params, ...opts }),
   createReservation: (data) => http.post('/reservations', data),
+  joinWaitlist: (data) => http.post('/reservations/waitlist', data),
   /* 上传导师同意书（图片 / Word / PDF），返回 {key,name,size}；
      必须是 multipart/form-data，这里不手写 Content-Type，交给浏览器自动补 boundary */
   uploadAttachment: (file) => {

@@ -16,7 +16,7 @@ import java.time.LocalDate;
  */
 public record ReservationCreateRequest(
 
-        /** 目标实验室 id；必须存在且 status=OPEN，Service 会先对该行加悲观写锁再校验。 */
+        /** 目标实验室 id；必须存在且 status=OPEN，Service 会先对该行加共享锁再校验。 */
         @NotNull(message = "请选择实验室")
         Long labId,
 

@@ -7,7 +7,7 @@ import jakarta.validation.constraints.Size;
  * 审批请求体，对应 {@code PUT /api/reservations/{id}/review}（仅管理员）。
  *
  * <p>同一接口同时承担「通过」「驳回」「撤销已通过」三种动作，靠 {@code action} 区分：
- * PENDING 可 approve / reject；APPROVED 只能 reject（且必须尚未开始）。</p>
+ * PENDING 仅在开始前可 approve，始终可 reject；APPROVED 仅在开始前可 reject。</p>
  */
 public record ReviewRequest(
 

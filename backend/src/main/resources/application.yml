@@ -11,26 +11,12 @@ spring:
     username: ${DB_USERNAME:root}
     password: "${DB_PASSWORD}"
     driver-class-name: com.mysql.cj.jdbc.Driver
-  jpa:
-    hibernate:
-      # 建表/改表交给 Flyway（db/migration），Hibernate 只校验实体与库结构是否一致
-      ddl-auto: validate
-    # 关闭 open-in-view：避免懒加载在视图渲染阶段才触发、把数据库连接占满整个响应周期。
-    # 本项目的 DTO 都在 service 层拍平，不依赖视图期懒加载
-    open-in-view: false
-    properties:
-      hibernate:
-        # 日志里格式化 SQL，调试时可直接复制到客户端执行
-        format_sql: true
   flyway:
     enabled: ${FLYWAY_ENABLED:true}
     # 已有库首次接入 Flyway 时建立 baseline，V1 不会重复执行；全新库则执行 V1 建表
     baseline-on-migrate: true
     baseline-version: 1
     locations: classpath:db/migration
-  h2:
-    console:
-      enabled: false
   servlet:
     multipart:
       # 导师同意书：单文件 ≤ 10MB（与前端校验、FileStorageService 保持一致）
@@ -66,9 +52,11 @@ springdoc:
   swagger-ui:
     path: /swagger-ui.html
 
-# 如需切回嵌入式 H2（零依赖演示），把 datasource 换为：
-# spring.datasource.url: jdbc:h2:file:./data/labdb;AUTO_SERVER=TRUE
-# spring.datasource.username: sa
-# spring.datasource.password: ""
-# spring.datasource.driver-class-name: org.h2.Driver
-# 并在 pom.xml 中把 mysql-connector-j 换回 h2 依赖
+mybatis:
+  mapper-locations: classpath:/mapper/*.xml
+  type-aliases-package: com.campus.lab.entity,com.campus.lab.repository
+  configuration:
+    map-underscore-to-camel-case: true
+    call-setters-on-nulls: true
+    # 对加锁查询和审批后的重读，每次都访问数据库。
+    local-cache-scope: statement

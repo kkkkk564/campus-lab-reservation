@@ -50,7 +50,8 @@ public class AnnouncementService {
         body.setPublisher(publisher);
         body.setPinned(Boolean.TRUE.equals(body.getPinned()));
         body.setCreatedAt(java.time.LocalDateTime.now());
-        return announcementRepository.save(body);
+        announcementRepository.insert(body);
+        return body;
     }
 
     /**
@@ -69,7 +70,8 @@ public class AnnouncementService {
         a.setTitle(body.getTitle());
         a.setContent(body.getContent());
         a.setPinned(Boolean.TRUE.equals(body.getPinned()));
-        return announcementRepository.save(a);
+        announcementRepository.update(a);
+        return a;
     }
 
     /** 标题与内容长度在服务端兜底：实体直收时 Bean Validation 不会生效，超长会撞数据库报 500。 */

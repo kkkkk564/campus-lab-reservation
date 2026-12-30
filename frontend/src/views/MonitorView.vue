@@ -6,7 +6,14 @@
     <el-row :gutter="12">
       <el-col v-for="s in statCards" :key="s.label" :xs="12" :sm="8" :md="6" :lg="3">
         <!-- 卡片本身只负责排版；图标色 / 底板透明度全部来自 statCards 里的 color 字段 -->
-        <div class="stat-card">
+        <button v-if="linkFor(s)" class="stat-card jump-card" @click="router.push(linkFor(s))" :aria-label="s.label+'，查看详情'">
+          <div class="stat-head">
+            <span class="stat-label">{{ s.label }}</span>
+            <span class="stat-icon"><el-icon><ArrowRight/></el-icon></span>
+          </div>
+          <div class="stat-value num">{{ s.value }}<span v-if="s.unit" class="stat-unit">{{ s.unit }}</span></div>
+        </button>
+        <div v-else class="stat-card">
           <div class="stat-head">
             <span class="stat-label">{{ s.label }}</span>
             <span class="stat-icon" :style="{ background: s.color + '14', color: s.color }">
@@ -53,7 +60,8 @@
           <!-- 背景色与描边由 chartTheme 的 labStatusSurface 按 currentStatus 内联给出；
                :class 只挂状态名，用于选中「使用中」的圆点脉冲与维护/关闭的降透明度 -->
           <div
-            class="lab-card"
+            class="lab-card" role="button" tabindex="0" :aria-label="lab.name+'当日使用情况'"
+            @click="selectRoom(lab)" @keydown.enter="selectRoom(lab)" @keydown.space.prevent="selectRoom(lab)"
             :class="statusClass(lab.currentStatus)"
             :style="{
               background: labStatusSurface(lab.currentStatus).bg,
@@ -72,9 +80,24 @@
       </el-row>
     </div>
   </div>
+    <el-drawer :model-value="!!activeLab" title="实验室使用情况" size="500px" destroy-on-close append-to-body
+        @close="closeRoom">
+      <template v-if="activeLab">
+        <h2>{{ activeLab.name }}</h2>
+        <p>{{ activeLab.building }} {{ activeLab.room }} · {{ activeLab.capacity }} 人 · {{ activeLab.currentStatus }}</p>
+        <LabTimetablePanel :lab-id="activeLab.id" />
+      </template>
+      <template #footer>
+        <el-button v-if="activeLab && !auth.isAdmin" type="primary" @click="router.push({path:'/labs',query:{lab:activeLab.id}})">打开预约日历</el-button>
+        <el-button v-if="activeLab" @click="router.push({path:'/devices',query:{lab:activeLab.id}})">查看设备</el-button>
+      </template>
+    </el-drawer>
 </template>
 
 <script setup>
+import { useRouter, useRoute } from 'vue-router'
+import { useAuthStore } from '../store/auth'
+import LabTimetablePanel from '../components/LabTimetablePanel.vue'
 /**
  * 监控大屏：全站聚合视图，STUDENT / ADMIN 都能进（后端 /api/stats 只校验登录）。
  *
@@ -116,10 +139,27 @@ import {
 // ---- 数据状态：overview 只保留指标卡用的那块，其余三块直接喂给图表 ----
 const overview = ref({})
 const labs = ref([])
+const auth = useAuthStore()
+const route = useRoute()
+const router = useRouter()
+const activeLab = computed(() => labs.value.find(l => l.id === Number(route.query.lab)))
+function selectRoom(lab) {
+  router.push({path:'/monitor',query:{lab:lab.id}})
+}
+function closeRoom() {
+  if (route.path === '/monitor' && route.query.lab) router.replace('/monitor')
+}
+function linkFor(stat) {
+  if (stat.label === '待审批' && auth.isAdmin) return {path:'/approvals', query:{status:'PENDING'}}
+  if (stat.label === '设备总数') return '/devices'
+  if (stat.label === '实验室总数') return auth.isAdmin ? '/lab-manage' : '/labs'
+  return null
+}
 /* 倒计时只做展示，真正决定何时请求的是「减到 0」这一条件（见 onMounted 里的 tick） */
 const countdown = ref(30)
 /* 用普通变量而不是 ref 存定时器句柄：它不参与渲染，进响应式系统反而多一层无意义的依赖 */
 let timer = null
+let observer
 
 // ---- 图表容器与实例：必须在 DOM 挂载后才能 echarts.init，因此实例在 onMounted 里创建 ----
 const trendRef = ref(null)
@@ -261,8 +301,8 @@ function renderTrends(data) {
 /**
  * 预约状态分布环形图。
  *
- * 状态口径：后端 StatsService.statusDistribution() 固定返回 5 项，顺序恒为
- * 「已完成 / 已生效 / 待审批 / 已驳回 / 已取消」，计数为 0 也会返回。
+ * 状态口径：后端 StatsService.statusDistribution() 固定返回 6 项，顺序恒为
+ * 「已完成 / 已生效 / 待审批 / 已驳回 / 已取消 / 候补中」，计数为 0 也会返回。
  * 顺序固定的意义：切片与图例的排列跨刷新不变，用户不会因为某个状态从 0 变 1
  * 就看到整圈颜色重新洗牌；前端因此可以直接按下标/名称取色，不必自己排序。
  * 其中「已完成 + 已生效」= 库里 APPROVED 的总数，两者互斥，与 ?status= 过滤同口径。
@@ -395,6 +435,8 @@ onMounted(() => {
   trendChart = echarts.init(trendRef.value)
   pieChart = echarts.init(pieRef.value)
   usageChart = echarts.init(usageRef.value)
+  observer = new ResizeObserver(resizeAll)
+  observer.observe(trendRef.value)
   window.addEventListener('resize', resizeAll)
   refreshAll()
   /* 用 1 秒 tick 而不是直接 setInterval(refreshAll, 30000)：
@@ -416,6 +458,7 @@ onMounted(() => {
  */
 onBeforeUnmount(() => {
   if (timer) clearInterval(timer)
+  observer?.disconnect()
   window.removeEventListener('resize', resizeAll)
   ;[trendChart, pieChart, usageChart].forEach((c) => c && c.dispose())
 })
@@ -569,4 +612,17 @@ onBeforeUnmount(() => {
 .st-busy .dot { animation: dot-pulse 1.6s infinite; }
 .st-maint { opacity: 0.8; }
 .st-closed { opacity: 0.68; }
+
+.monitor .stat-card {background:white;border:1px solid var(--line);border-radius:18px;width:100%;box-shadow:none;text-align:left;height:100%;padding:16px;transform:none}
+.monitor .stat-card:hover {box-shadow:none;transform:none}
+.monitor .stat-card.jump-card:hover,.monitor .lab-card:hover {background:#eaf2ff!important;border-color:#a8c7fa!important;transform:translateY(-2px)}
+.monitor .jump-card .stat-icon {color:var(--blue);background:#e8f0fe}
+.monitor .panel {border:1px solid var(--line);box-shadow:none;border-radius:19px;padding:18px}
+.monitor .lab-card {cursor:pointer;border-radius:16px}
+.monitor .panel-title {font-size:16px;font-weight:550}
+@media(max-width:640px){
+  .monitor .stat-card {padding:13px;min-height:96px}
+  .monitor .panel {padding:13px}
+  .monitor .stat-value {font-size:23px}
+}
 </style>

@@ -201,6 +201,7 @@
 </template>
 
 <script setup>
+import { useRoute } from 'vue-router'
 /* 设备台账页（路由 /devices 未限制角色，学生也能进）。
  *
  * 权限差异全部由 auth.isAdmin 控制显隐：
@@ -228,7 +229,11 @@ import { useAuthStore } from '../store/auth'
 const auth = useAuthStore()
 // ---- 列表与筛选 ----
 /* 三个筛选条件：keyword 走 300ms 防抖，labId / status 是离散选择，立即触发查询 */
-const query = reactive({ keyword: '', labId: null, status: '' })
+const route = useRoute()
+const query = reactive({ keyword: '', labId: Number(route.query.lab) || null, status: '' })
+watch(() => route.query.lab, id => {
+  query.labId = Number(id) || null
+})
 /* 实验室下拉的数据源：新增 / 编辑设备时也复用这份列表，不再单独请求 */
 const labs = ref([])
 const devices = ref([])

@@ -18,6 +18,16 @@ import { createRouter, createWebHistory } from 'vue-router'
 import { ElMessage } from 'element-plus'
 import { isTokenUsable } from '../utils/jwt'
 
+function homePath() {
+  try {
+    const user = JSON.parse(localStorage.getItem('lab_user') || 'null')
+    return user?.role === 'STUDENT' ? '/labs' : '/monitor'
+  } catch {
+    localStorage.removeItem('lab_user')
+    return '/login'
+  }
+}
+
 const routes = [
   /* 公开页：不走 MainLayout，整屏只有一张卡片（背景由 App.vue 的 AuthBackground 提供） */
   {
@@ -36,7 +46,7 @@ const routes = [
     path: '/',
     component: () => import('../layouts/MainLayout.vue'),
     /* 登录后的默认落地页：实时监控是大屏，信息密度最高 */
-    redirect: '/monitor',
+    redirect: homePath,
     /* 子路由全部懒加载：首屏只下载登录页与外壳，其余页面按访问时机再取 */
     children: [
       { path: 'monitor', name: 'monitor', component: () => import('../views/MonitorView.vue'), meta: { title: '实时监控' } },
@@ -101,7 +111,7 @@ router.beforeEach((to) => {
     return '/login'
   }
   if (PUBLIC_PATHS.includes(to.path) && loggedIn) {
-    return '/monitor'
+    return homePath()
   }
   if (to.meta && to.meta.roles) {
     /* 角色从 localStorage 读而不是从 Pinia 读：守卫是最早执行的代码之一，

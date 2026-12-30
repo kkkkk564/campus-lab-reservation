@@ -116,8 +116,8 @@ public class StatsService {
     /** 设备状态分布：一次分组聚合替代多次 countByStatus。 */
     private Map<String, Long> deviceStatusCounts() {
         Map<String, Long> counts = new HashMap<>();
-        for (Object[] row : deviceRepository.countGroupedByStatus()) {
-            counts.put((String) row[0], ((Number) row[1]).longValue());
+        for (var row : deviceRepository.countGroupedByStatus()) {
+            counts.put(row.status(), row.total());
         }
         return counts;
     }
@@ -253,26 +253,26 @@ public class StatsService {
      * 仅对 APPROVED 子集投影 (date, endTime) 两列来区分「已完成 / 已生效」，
      * 不再把 reservation 全表实体捞进内存。
      *
-     * 五项顺序固定（已完成 / 已生效 / 待审批 / 已驳回 / 已取消），前端按下标取色；
+     * 六项顺序固定（已完成 / 已生效 / 待审批 / 已驳回 / 已取消 / 候补中），前端按下标取色；
      * 其中「已完成 + 已生效」恰好等于库里 APPROVED 的总数，两者互斥不重复。
      * endTime 存的是 VARCHAR("HH:mm")，跟「当前时刻」比较无法安全下推到 SQL，
      * 只能把这两列取回应用层判断。
      */
     public List<StatusCount> statusDistribution() {
         Map<String, Long> raw = new HashMap<>();
-        for (Object[] row : reservationRepository.countGroupedByStatus()) {
-            raw.put((String) row[0], ((Number) row[1]).longValue());
+        for (var row : reservationRepository.countGroupedByStatus()) {
+            raw.put(row.status(), row.total());
         }
 
         LocalDateTime now = LocalDateTime.now();
         long finished = 0;
         long activeApproved = 0;
-        for (Object[] row : reservationRepository.findApprovedDateAndEndTime()) {
-            LocalDate date = toLocalDate(row[0]);
+        for (var row : reservationRepository.findApprovedDateAndEndTime()) {
+            LocalDate date = row.date();
             if (date == null) {
                 continue;
             }
-            LocalDateTime end = LocalDateTime.of(date, safeParse((String) row[1]));
+            LocalDateTime end = LocalDateTime.of(date, safeParse(row.endTime()));
             if (end.isBefore(now)) {
                 finished++;
             } else {
@@ -286,21 +286,8 @@ public class StatsService {
         out.add(new StatusCount("待审批", raw.getOrDefault("PENDING", 0L)));
         out.add(new StatusCount("已驳回", raw.getOrDefault("REJECTED", 0L)));
         out.add(new StatusCount("已取消", raw.getOrDefault("CANCELLED", 0L)));
+        out.add(new StatusCount("候补中", raw.getOrDefault("WAITLISTED", 0L)));
         return out;
-    }
-
-    /** 兼容不同 JDBC 驱动对 DATE 列的映射（LocalDate / java.sql.Date）。 */
-    private LocalDate toLocalDate(Object value) {
-        if (value == null) {
-            return null;
-        }
-        if (value instanceof LocalDate d) {
-            return d;
-        }
-        if (value instanceof java.sql.Date d) {
-            return d.toLocalDate();
-        }
-        return LocalDate.parse(String.valueOf(value));
     }
 
     /** 单条预约的时长（小时）；时间格式不合法返回 0，不让一条脏数据把整张排行表带崩。 */

@@ -1,325 +1,186 @@
 <template>
-  <div class="page-card">
-    <!-- 顶部工具栏：左侧切换「待审批 / 全部记录」，spacer 把刷新按钮推到最右 -->
-    <div class="toolbar">
-      <el-radio-group v-model="status">
-        <el-radio-button value="PENDING">待审批（{{ pendingCount }}）</el-radio-button>
-        <el-radio-button value="">全部记录</el-radio-button>
-      </el-radio-group>
-      <div class="spacer"></div>
-      <el-button :icon="Refresh" @click="loadList">刷新</el-button>
+  <section class="reviews">
+    <div class="page-top">
+      <h1 class="page-title">预约审批</h1>
+      <span class="minor">每 10 秒自动更新</span>
     </div>
-
-    <!-- 当前视图的预约列表：切到「全部记录」时后端不再按 PENDING 过滤，行里的 status 始终是原始状态 -->
-    <el-table v-loading="loading" :data="list" border stripe>
-      <!-- 展开行：主表格放不下的长文本（用途说明 + 审批留痕）都收在这里 -->
-      <el-table-column type="expand">
-        <template #default="{ row }">
-          <div class="expand-box">
-            <p><b>用途说明：</b>{{ row.purpose || '未填写' }}</p>
-            <p><b>审批意见：</b>{{ row.reviewComment || '—' }}</p>
-            <p><b>审批人：</b>{{ row.reviewedBy || '—' }}</p>
+    <ReservationFilters admin v-model:status="status" v-model:date="date" v-model:keyword="keyword" :count="pendingCount" @refresh="loadList"/>
+    <div class="sheet review-layout" :class="{'show-detail':showDetail && selected}" v-loading="loading">
+      <section class="review-queue">
+        <header class="queue-heading">
+          <b>申请列表</b><span class="minor">共 {{ total }} 条</span>
+        </header>
+        <div class="queue-items">
+          <button v-for="r in list" :key="r.id" :data-id="r.id" :aria-pressed="selected?.id===r.id"
+            class="queue-row" @click="choose(r)">
+            <div class="queue-line">
+              <b>{{ r.name }}</b>
+              <small>{{ r.username }}</small>
+              <ReservationStatus :row="r"/>
+            </div>
+            <strong>{{ r.title }}</strong>
+            <span>{{ r.labName }} · {{ r.room }}</span>
+            <span>{{ r.date }}　{{ r.startTime }} – {{ r.endTime }}</span>
+            <div v-if="r.queuePosition" class="purple">候补第 {{ r.queuePosition }} 位</div>
+            <div v-if="r.promotedAt" class="purple">候补递补 · {{ stamp(r.promotedAt) }}</div>
+          </button>
+          <el-empty v-if="!list.length && !loading" :description="status==='PENDING'?'暂无待审批的申请':'暂无符合条件的记录'"/>
+        </div>
+        <el-pagination v-if="total>size" small :current-page="page" :total="total" :page-size="size"
+            layout="prev,pager,next" :pager-count="5" @current-change="onPageChange"/>
+      </section>
+      <section v-if="selected" class="review-pane">
+        <div class="review-actions">
+          <button class="icon-btn mobile-back" aria-label="返回申请列表" @click="showDetail=false"><el-icon><ArrowLeft/></el-icon></button>
+          <span class="minor">申请详情</span>
+          <div class="inline">
+            <button class="icon-btn" :disabled="index<=0" aria-label="上一条" @click="choose(list[index-1])"><el-icon><ArrowLeft/></el-icon></button>
+            <span class="minor">{{ index+1 }} / {{ list.length }}</span>
+            <button class="icon-btn" :disabled="index===list.length-1" aria-label="下一条" @click="choose(list[index+1])"><el-icon><ArrowRight/></el-icon></button>
           </div>
-        </template>
-      </el-table-column>
-      <!-- 申请人：姓名在上、登录名在下，同名时靠登录名区分 -->
-      <el-table-column label="申请人" width="150">
-        <template #default="{ row }">
-          <div>{{ row.name }}</div>
-          <div class="sub mono">{{ row.username }}</div>
-        </template>
-      </el-table-column>
-      <!-- 实验室：名称 + 房间号，房间号便于管理员对照现场 -->
-      <el-table-column label="实验室" min-width="140">
-        <template #default="{ row }">
-          <div>{{ row.labName }}</div>
-          <div class="sub mono">{{ row.room }}</div>
-        </template>
-      </el-table-column>
-      <el-table-column prop="title" label="用途标题" min-width="130" show-overflow-tooltip />
-      <!-- 日期与时段：预约只能落在后端预设的固定时段里，等宽字体保证列对齐 -->
-      <el-table-column label="日期" width="105">
-        <template #default="{ row }">
-          <span class="mono">{{ row.date }}</span>
-        </template>
-      </el-table-column>
-      <el-table-column label="时段" width="115">
-        <template #default="{ row }">
-          <span class="mono">{{ row.startTime }}-{{ row.endTime }}</span>
-        </template>
-      </el-table-column>
-      <el-table-column prop="headcount" label="人数" width="65" />
-      <!-- 状态：用 displayStatus 而不是原始 status —— 过期的 APPROVED 在这里显示为「已完成」 -->
-      <el-table-column label="状态" width="95">
-        <template #default="{ row }">
-          <el-tag :type="statusType(row.displayStatus)">{{ statusText(row.displayStatus) }}</el-tag>
-        </template>
-      </el-table-column>
-      <!-- 同意书：附件名由后端回填，为空说明这条预约没传过；
-           显示「未上传」而不是给一个点了必然 400 的按钮 -->
-      <el-table-column label="同意书" width="95">
-        <template #default="{ row }">
-          <el-button v-if="row.attachmentName" link type="primary" size="small" @click="viewAttachment(row)">查看</el-button>
-          <span v-else class="sub">未上传</span>
-        </template>
-      </el-table-column>
-      <!-- 操作列只认原始 status：
-           PENDING → 通过 / 驳回；
-           APPROVED 且 notStarted → 重新驳回（撤销审批）；
-           已开始、已结束（显示为已完成）、已驳回、已取消 → 整列留空，
-           不放「点了必被后端拒绝」的死按钮 -->
-      <el-table-column label="操作" width="150" fixed="right">
-        <template #default="{ row }">
-          <template v-if="row.status === 'PENDING'">
-            <el-button type="success" size="small" @click="doReview(row, 'approve')">通过</el-button>
-            <el-button type="danger" size="small" plain @click="doReview(row, 'reject')">驳回</el-button>
-          </template>
-          <!-- 已通过但还没开始使用：允许管理员撤销（重新驳回），驳回后时段立即释放 -->
-          <el-button
-            v-else-if="row.status === 'APPROVED' && notStarted(row)"
-            type="danger"
-            size="small"
-            plain
-            @click="doReview(row, 'reject')">
-            重新驳回
-          </el-button>
-        </template>
-      </el-table-column>
-    </el-table>
-
-    <!-- 分页：每页固定 10 条，只换页码，不做跳页 -->
-    <div class="pager">
-      <el-pagination
-        v-model:current-page="page"
-        :page-size="size"
-        :total="total"
-        background
-        layout="total, prev, pager, next"
-        @current-change="onPageChange" />
+        </div>
+        <div class="review-content" ref="scroller">
+          <ReservationDetail :row="selected" :key="selected.id" admin/>
+        </div>
+        <footer v-if="selected.status==='PENDING' || (selected.status==='APPROVED' && !started)" class="decide">
+          <span v-if="started" class="deadline" role="status">已过审批截止时间</span>
+          <el-input v-model="comment" aria-label="审批意见" placeholder="审批意见（驳回时必填）" :maxlength="300" show-word-limit :disabled="sending"/>
+          <div class="inline">
+            <el-button type="danger" plain :disabled="sending" @click="review('reject')">{{ selected.status==='APPROVED'?'重新驳回':'驳回' }}</el-button>
+            <el-button v-if="selected.status==='PENDING'" type="primary" :disabled="started" :loading="sending" :icon="Check" @click="review('approve')">通过</el-button>
+          </div>
+        </footer>
+        <footer class="decide minor" v-else-if="selected.status==='WAITLISTED'">候补申请递补成功后可审批</footer>
+      </section>
+      <div v-else class="blank-review"><el-icon><Finished/></el-icon>请选择申请查看详情</div>
     </div>
-  </div>
+  </section>
 </template>
-
 <script setup>
-/* 预约审批页（仅 ADMIN 可进，路由 meta.roles = ['ADMIN']）。
- *
- * 职责：把学生提交的预约从 PENDING 推向终态，并允许管理员撤回过早放行的预约。
- *
- * 数据来源：GET /api/reservations?scope=all。scope=all 只有在管理员身份下才会被后端
- *   放开成全量（ReservationService#list：scope=all 且 role=ADMIN 走 findAll，否则一律
- *   按 userId 查自己的），所以本页看到的是全校预约而不是自己的。
- *
- * 两个视图共用同一个接口，只差 status 参数：
- *   - 「待审批」status=PENDING，取数据库中原始状态为 PENDING 的记录；
- *   - 「全部记录」不传 status，拿到所有历史（含已完成 / 已驳回 / 已取消）。
- *   其中「已完成」不是数据库状态，而是 APPROVED 且结束时间已过的派生值（displayStatus）。
- *
- * 审批流转（每条分支都能在 ReservationService#review 找到对应实现）：
- *   PENDING  --approve--> APPROVED   通过时后端在锁内做二次冲突检测，时段已被占则整单失败
- *   PENDING  --reject（原因必填）--> REJECTED
- *   APPROVED 且未开始 --reject--> REJECTED   重新驳回 = 撤销审批，时段立即释放
- *   APPROVED 且已开始/已结束 --reject--> 后端拒绝（「预约已开始或已结束，不能再驳回」）
- *   APPROVED --approve--> 后端报「无需重复通过」，所以界面对已通过的行不显示「通过」按钮。
- *
- * 前端只做显示与提示，权限和状态机的最终判定都在后端。
- */
-import { onMounted, ref, watch } from 'vue'
+import { ref, watch, computed, nextTick } from 'vue'
+import { Check } from '@element-plus/icons-vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
-import { Refresh } from '@element-plus/icons-vue'
+import { useRoute } from 'vue-router'
 import api from '../api'
-import { openAttachment } from '../utils/file'
+import { useReservationList } from '../composables/useReservationList'
+import { stamp, notStarted } from '../composables/useReservationActions'
+import ReservationDetail from '../components/ReservationDetail.vue'
+import ReservationFilters from '../components/ReservationFilters.vue'
+import ReservationStatus from '../components/ReservationStatus.vue'
 
-// ---- 列表与筛选 ----
-/* 当前视图：'PENDING' = 待审批；'' = 全部记录（请求时 `status.value || undefined` 会把它变成不带 status） */
-const status = ref('PENDING')
-const list = ref([])
-const loading = ref(false)
-const total = ref(0)
-const page = ref(1)
-const size = ref(10)
-/* 顶部「待审批（N）」角标：与当前视图无关，永远反映全库 PENDING 的总数 */
-const pendingCount = ref(0)
-
-/* 切换视图必须回到第 1 页：否则会带着「待审批第 3 页」的页码去查全部记录，可能直接空页 */
-watch(status, () => {
-  page.value = 1
-  loadList()
+const route = useRoute()
+const {status,list,page,size,total,pendingCount,keyword,date,onPageChange,loadList,loading}=useReservationList('all')
+const selectedId=ref(null)
+const selected=computed(() => list.value.find(r => r.id===selectedId.value))
+const started=ref(false)
+const deadlineMessage='预约时段已开始，无法通过审批'
+// 轮询会替换整行对象。仅切换申请时重置截止状态，保留服务端对慢时钟的纠正。
+watch(selectedId, (id, previous, onCleanup) => {
+  const row=selected.value
+  started.value=!!row && !notStarted(row)
+  if (!row || started.value || !['PENDING','APPROVED'].includes(row.status)) return
+  const timer=setTimeout(() => {
+    started.value=true
+  }, new Date(row.date+'T'+row.startTime).getTime()-Date.now())
+  onCleanup(() => clearTimeout(timer))
 })
-
-/**
- * 状态 → 中文文案。入参是 displayStatus 而不是库里的原始 status ——
- * 后端已把过期的 APPROVED 改写成 FINISHED，所以这里不需要再比时间；
- */
-function statusText(s) {
-  return {
-    PENDING: '待审批',
-    APPROVED: '已生效',
-    FINISHED: '已完成',
-    REJECTED: '已驳回',
-    CANCELLED: '已取消'
-  }[s] || s
+const index=computed(() => list.value.findIndex(r => r.id===selectedId.value))
+const showDetail=ref(false)
+const comment=ref('')
+const sending=ref(false)
+const scroller=ref()
+function choose(row) {
+  if (!row || sending.value) return
+  showDetail.value=true
+  selectedId.value=row.id
 }
-
-/* 状态 → el-tag 主题色：待审批橙、已生效绿、已完成灰、已驳回红、已取消灰 */
-function statusType(s) {
-  return {
-    PENDING: 'warning',
-    APPROVED: 'success',
-    FINISHED: 'info',
-    REJECTED: 'danger',
-    CANCELLED: 'info'
-  }[s] || 'info'
-}
-
-/** "HH:mm" → 当日分钟数；无法解析时返回 NaN（与后端 LocalTime.parse 同口径，宁可返回 false 也不误判） */
-function toMinutes(hm) {
-  const [h, m] = String(hm || '').split(':')
-  const hh = Number(h)
-  const mm = Number(m)
-  if (!Number.isFinite(hh) || !Number.isFinite(mm)) return NaN
-  return hh * 60 + mm
-}
-
-/**
- * 预约是否「还没开始」，与后端 ReservationService.notStarted 保持同一判断：
- * 未来日期 = 未开始；今天则当前时刻早于开始时间才算未开始；过去日期一律视为已开始。
- * 用于决定「重新驳回」按钮是否出现 —— 按钮可见但点必被拒是死按钮，所以两边必须同口径。
- */
-function notStarted(row) {
-  const now = new Date()
-  const p = (n) => String(n).padStart(2, '0')
-  const today = `${now.getFullYear()}-${p(now.getMonth() + 1)}-${p(now.getDate())}`
-  if (row.date > today) return true
-  if (row.date < today) return false
-  const start = toMinutes(row.startTime)
-  return Number.isFinite(start) && now.getHours() * 60 + now.getMinutes() < start
-}
-
-/**
- * 拉取当前视图的一页数据，同时刷新「待审批」角标。
- * 参数：无，条件全部来自 status / page / size。
- * 副作用：写 list、total、pendingCount 与 loading；失败时交给响应拦截器提示。
- *
- * 两个请求并发发出：
- *   - 主列表按当前视图取数（「全部记录」时 status 为 undefined，即不带该过滤条件）；
- *   - 角标固定查 PENDING 的 size=1 第一页，只关心返回的 total，不需要真实数据。
- * 因此切到「全部记录」时角标也不会变成 0。
- */
-async function loadList() {
-  loading.value = true
-  try {
-    const [res, pending] = await Promise.all([
-      api.reservations({
-        scope: 'all',
-        status: status.value || undefined,
-        page: page.value,
-        size: size.value
-      }),
-      api.reservations({ scope: 'all', status: 'PENDING', page: 1, size: 1 })
-    ])
-    list.value = res.items
-    total.value = res.total
-    pendingCount.value = pending.total
-  } catch (e) { /* 拦截器已提示 */ } finally {
-    loading.value = false
+watch(selectedId, async ()=>{
+  comment.value=''
+  await nextTick()
+  scroller.value?.scrollTo({top:0})
+})
+watch([status,keyword,date,page], () => {
+  showDetail.value=false
+  selectedId.value=null
+})
+watch(list,(records,previous)=>{
+  if (!selected.value) {
+    const oldIndex=previous.findIndex(r=>r.id===selectedId.value)
+    selectedId.value=records[Math.max(0,Math.min(oldIndex,records.length-1))]?.id
   }
-}
-
-/** 分页器点击：显式写回页码再请求，避免 current-change 与 v-model 更新时序不一致 */
-function onPageChange(p) {
-  page.value = p
-  loadList()
-}
-
-/**
- * 审批 / 驳回成功后的刷新：先重载当前页，若这一页被清空（例如刚好处理掉「待审批」的最后一条）
- * 且不在第 1 页，则回退一页再取，避免用户停在空白页。
- * 副作用：可能改动 page，并触发 1~2 次 loadList（后者顺带刷新角标）。
- */
-async function reload() {
-  await loadList()
-  if (!list.value.length && page.value > 1) {
-    page.value -= 1
+})
+watch(()=>route.query.status, value => { if(value==='PENDING') status.value=value },{immediate:true})
+async function review(action) {
+  const row=selected.value
+  if (!row || sending.value) return
+  const reject=action==='reject'
+  const verb=reject ? (row.status==='APPROVED'?'重新驳回':'驳回'):'通过'
+  const note=comment.value.trim()
+  if (reject && !note) return ElMessage.warning('请填写驳回原因')
+  sending.value=true
+  try {
+    await ElMessageBox.confirm(
+      row.name+' · '+row.labName+'，'+row.date+' '+row.startTime+' – '+row.endTime+
+        (reject?'。驳回后，系统将尝试自动递补下一位候补人。':'。确认通过该申请吗？'),
+      verb+'预约', {confirmButtonText:'确认'+verb,cancelButtonText:'返回',type:reject?'warning':'info'}
+    )
+    await api.reviewReservation(row.id, {action,comment:note})
+    ElMessage.success('已'+verb+'预约')
+    // 全部记录中原记录仍在，主动前移选中项。待审批列表交由刷新后的行号接续。
+    if (!status.value && selectedId.value===row.id) {
+      selectedId.value=list.value[index.value+1]?.id || list.value[index.value-1]?.id || row.id
+    }
+    comment.value=''
     await loadList()
+  } catch (error) {
+    if (error.response?.data?.msg===deadlineMessage && selectedId.value===row.id) started.value=true
+    if (error!=='cancel' && error!=='close') await loadList()
+  } finally {
+    sending.value=false
   }
 }
-
-/**
- * 查看导师同意书：GET /api/reservations/{id}/attachment，本人或管理员可读。
- * 响应是 Blob（拦截器不拆包），按扩展名分三种走法，实现见 utils/file.js#openAttachment：
- *   图片 / PDF → 新标签页预览；弹窗被浏览器拦截 → 退回下载；Word 等不能内联的类型 → 直接下载。
- * 401 已由响应拦截器清登录态并整页跳转，这里不再重复提示。
- * 副作用：新建临时 object URL（openAttachment 内延时回收），可能新开标签页或触发下载。
- */
-async function viewAttachment(row) {
-  try {
-    const blob = await api.reservationAttachment(row.id)
-    openAttachment(blob, row.attachmentName)
-  } catch (err) {
-    if (err && err.response && err.response.status === 401) return
-    ElMessage.error('附件打开失败，请稍后重试')
-  }
-}
-
-/**
- * 审批入口：通过 / 驳回 / 重新驳回共用这一个函数，靠 action 区分。
- *
- * @param {object} row    列表行（需要 id、status、姓名、日期与时段用于文案）
- * @param {string} action 'approve' | 'reject'，字面量与后端 ReviewRequest.action 完全一致
- *
- * 用 prompt 而不是 confirm：驳回原因要随请求落库到 reviewComment，管理员必须留下依据，
- * 所以 inputValidator 只在驳回时强制非空；通过时审批意见选填。
- * 对 APPROVED 行发起 reject 就是「重新驳回」，标题与提示语单独区分，
- * 明确写出「驳回后该时段会立即释放」，避免管理员误以为是普通审批操作。
- * 副作用：调用 PUT /reservations/{id}/review 成功后 reload()，列表与角标一起刷新。
- */
-async function doReview(row, action) {
-  const isReject = action === 'reject'
-  /* 对「已通过」的记录再次驳回 = 撤销审批，措辞与普通驳回区分开，避免管理员误以为是普通审批 */
-  const reReject = isReject && row.status === 'APPROVED'
-  const verb = isReject ? '驳回' : '通过'
-  const title = reReject ? '重新驳回预约' : `${verb}预约`
-  const message = reReject
-    ? `确定重新驳回「${row.name}」已通过、但尚未开始的预约（${row.date} ${row.startTime}-${row.endTime}）吗？驳回后该时段会立即释放。`
-    : `确定${verb}「${row.name}」的预约申请（${row.date} ${row.startTime}-${row.endTime}）吗？`
-  /* 弹窗被取消时 prompt 会以 reject 结束，由下面的 catch 静默吞掉，不会误报成功 */
-  try {
-    const { value } = await ElMessageBox.prompt(message, title, {
-      inputPlaceholder: isReject ? '请填写驳回原因' : '审批意见（选填）',
-      inputValidator: (v) => (!isReject || (v && v.trim()) ? true : '驳回时必须填写原因'),
-      type: isReject ? 'warning' : 'success'
-    })
-    await api.reviewReservation(row.id, { action, comment: (value || '').trim() })
-    ElMessage.success(`已${verb}该预约`)
-    reload()
-  } catch (e) { /* 取消或错误 */ }
-}
-
-onMounted(loadList)
 </script>
-
 <style scoped>
-/* 分页条：右对齐，与表格留出间距 */
-.pager {
-  display: flex;
-  justify-content: flex-end;
-  margin-top: 14px;
+.review-layout {display:grid;grid-template-columns:minmax(290px,34%) minmax(0,1fr);height:calc(100dvh - 235px);min-height:530px;overflow:hidden}
+.review-queue,.review-pane {display:flex;flex-direction:column;min-width:0;min-height:0}
+.review-queue {border-right:1px solid var(--line)}
+.queue-heading,.queue-line,.review-actions,.decide {display:flex;align-items:center;justify-content:space-between;gap:10px}
+.queue-heading {padding:20px 23px;border-bottom:1px solid var(--line)}
+.queue-heading b {font-weight:550;font-size:16px}
+.queue-items,.review-content {flex:1;overflow:auto;scrollbar-width:thin;overscroll-behavior:contain}
+.queue-items {padding:9px}
+.queue-row {width:100%;border-radius:15px;text-align:left;padding:15px 16px;color:#464d59;display:grid;gap:3px;line-height:1.55;font-size:13px;margin-bottom:4px}
+.queue-row>* {min-width:0}
+.queue-row:hover {background:#f2f6fc}
+.queue-row[aria-pressed=true] {background:#e8f0fe}
+.queue-line {justify-content:flex-start;gap:6px;flex-wrap:wrap}
+.queue-line b {font-size:14px;font-weight:550}
+.queue-line small {font-size:12px;color:var(--muted)}
+.queue-line .status-badge {margin-left:auto}
+.queue-row strong {font-size:16px;color:var(--ink);font-weight:550;margin-block:4px;text-overflow:ellipsis;overflow:hidden;white-space:nowrap}
+.purple {color:#673ab7;margin-top:3px}
+.el-pagination {padding:13px;justify-content:center;border-top:1px solid var(--line)}
+.review-content {padding:4px 26px 26px}
+.review-actions {padding:13px 22px;min-height:65px}
+.review-actions>.inline{margin-left:auto}
+.review-actions .icon-btn {width:32px;height:32px;font-size:18px}
+.decide {padding:15px 20px;gap:15px;border-top:1px solid var(--line)}
+.deadline {color:var(--el-color-danger);font-size:13px;white-space:nowrap}
+.blank-review {display:grid;gap:12px;place-content:center;justify-items:center;color:var(--muted)}
+.blank-review .el-icon {font-size:48px;color:#99bfff}
+.mobile-back {display:none}
+@media(max-width:1100px){
+ .decide {flex-direction:column;align-items:end}
 }
-
-/* 次级文字：登录名、房间号等辅助信息统一灰阶小字 */
-.sub {
-  font-size: 12px;
-  color: #909399;
-}
-
-/* 展开行：缩进与行距，让长文本与表格正文保持同一阅读层级 */
-.expand-box {
-  padding: 6px 20px;
-  color: #606266;
-  font-size: 13px;
-}
-
-.expand-box p {
-  margin: 6px 0;
+@media(max-width:760px){
+ .review-layout {display:block;height:auto;min-height:380px}
+ .review-queue {border:0}
+ .review-pane,.blank-review,.show-detail .review-queue {display:none}
+ .show-detail .review-pane {display:flex}
+ .mobile-back {display:grid}
+ .review-content{padding:0 16px 22px}
+ .decide {position:sticky;bottom:0;background:white;z-index:3;padding:14px}
+ .review-actions {padding:10px 14px}
+ .queue-row[aria-pressed=true]{background:transparent}
 }
 </style>

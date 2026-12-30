@@ -1,44 +1,28 @@
 package com.campus.lab.entity;
 
-import jakarta.persistence.Column;
-import jakarta.persistence.Entity;
-import jakarta.persistence.GeneratedValue;
-import jakarta.persistence.GenerationType;
-import jakarta.persistence.Id;
-import jakarta.persistence.Table;
-
 import java.time.LocalDateTime;
 
 /**
  * 系统用户（表 sys_user），学生与管理员共用一张表，靠 {@code role} 区分。
  *
- * 表结构由 Flyway（db/migration）维护，实体只做映射，故这里没有 @Table(indexes=...)；
- * username 的唯一约束来自 {@code @Column(unique = true)}（库里的 UK_51bvuy...）。
+ * Flyway 维护表结构和用户名唯一约束。
  * 删用户用 {@code active = false} 的逻辑停用，而不是物理删除——预约表有外键指向本表，
  * 且审批记录需要保留操作人信息。
  */
-@Entity
-@Table(name = "sys_user")
 public class User {
 
-    @Id
-    @GeneratedValue(strategy = GenerationType.IDENTITY)
     private Long id;
 
     /** 登录名，唯一、≤50 字符；创建后不可修改（用户管理接口不更新这一列）。 */
-    @Column(nullable = false, unique = true, length = 50)
     private String username;
 
     /** 密码哈希（不是明文）：新数据为 BCrypt，历史数据可能是旧的 sha256(salt+raw) 格式。 */
-    @Column(nullable = false)
     private String password;
 
     /** 真实姓名，≤50 字符；审批人、公告发布人等留痕字段展示的是它，不是登录名。 */
-    @Column(nullable = false, length = 50)
     private String name;
 
     /** STUDENT / ADMIN */
-    @Column(nullable = false, length = 20)
     private String role;
 
     /**

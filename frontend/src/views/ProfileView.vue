@@ -3,7 +3,7 @@
     <div class="page-card profile-card">
       <!-- 资料头部：头像取姓名末两字，身份标签类型随角色变化（ADMIN 红 / STUDENT 绿） -->
       <div class="profile-head">
-        <el-avatar :size="76" style="background: linear-gradient(135deg, #5786fe 0%, #4d6bfe 100%); font-size: 24px; flex-shrink: 0">
+        <el-avatar :size="76" style="background: #d3e3fd; color: #0842a0; font-size: 24px; flex-shrink: 0">
           {{ (user.name || '?').slice(-2) }}
         </el-avatar>
         <div class="profile-main">

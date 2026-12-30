@@ -1,12 +1,5 @@
 package com.campus.lab.entity;
 
-import jakarta.persistence.Column;
-import jakarta.persistence.Entity;
-import jakarta.persistence.GeneratedValue;
-import jakarta.persistence.GenerationType;
-import jakarta.persistence.Id;
-import jakarta.persistence.Table;
-
 import java.time.LocalDateTime;
 
 /**
@@ -14,22 +7,16 @@ import java.time.LocalDateTime;
  *
  * 没有额外索引：公告数量少，列表用 findAll 后按「置顶 + 时间倒序」全表排序即可，
  * 加索引的收益还不如省下的写入开销。排序口径写在 Repository 方法名里
- * （findAllByOrderByPinnedDescCreatedAtDesc），不要在这里再叠 @OrderBy。
+ * （findAllByOrderByPinnedDescCreatedAtDesc）。
  */
-@Entity
-@Table(name = "announcement")
 public class Announcement {
 
-    @Id
-    @GeneratedValue(strategy = GenerationType.IDENTITY)
     private Long id;
 
     /** 标题，≤150 字符，必填。 */
-    @Column(nullable = false, length = 150)
     private String title;
 
     /** 正文，最长 2000 字符；纯文本，前端用 white-space: pre-wrap 保留换行，不解析 HTML。 */
-    @Column(length = 2000)
     private String content;
 
     /** 发布人姓名（Auths.userName 写入），不是用户 id。 */

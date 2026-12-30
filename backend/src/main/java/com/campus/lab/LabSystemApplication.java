@@ -13,8 +13,7 @@ import org.springframework.scheduling.annotation.EnableScheduling;
  *
  * <p>启动阶段有三个隐含顺序，排查问题时值得记住：
  * <ol>
- *   <li>Flyway 先按 {@code db/migration} 建表或建 baseline，Hibernate 只做结构校验
- *       （{@code ddl-auto=validate}），不会自己改表；</li>
+ *   <li>Flyway 负责建表和迁移，MyBatis 按 XML 中的 SQL 读写数据；</li>
  *   <li>{@code DataSeeder} 是 CommandLineRunner，容器就绪后按「用户表是否为空」决定是否写种子数据，
  *       因此清空某张业务表不会触发重新种子；</li>
  *   <li>上传目录的创建与孤儿清理在应用就绪事件之后，早于第一次文件上传请求。</li>

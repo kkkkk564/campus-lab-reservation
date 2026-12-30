@@ -93,7 +93,8 @@ public class UserService {
         u.setPhone(req.phone());
         u.setEmail(req.email());
         u.setActive(req.active() == null || req.active());
-        return UserInfo.from(userRepository.save(u));
+        userRepository.insert(u);
+        return UserInfo.from(u);
     }
 
     /**
@@ -139,7 +140,8 @@ public class UserService {
                 || !java.util.Objects.equals(oldActive, u.getActive())) {
             u.setTokenVersion(versionOf(u) + 1);
         }
-        return UserInfo.from(userRepository.save(u));
+        userRepository.update(u);
+        return UserInfo.from(u);
     }
 
     /**
@@ -184,7 +186,7 @@ public class UserService {
         u.setPassword(PasswordUtil.hash("123456"));
         // 重置密码后旧令牌失效，强制对方重新登录
         u.setTokenVersion(versionOf(u) + 1);
-        userRepository.save(u);
+        userRepository.update(u);
     }
 
     private static int versionOf(User user) {

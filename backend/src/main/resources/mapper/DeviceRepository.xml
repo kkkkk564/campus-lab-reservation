@@ -1,0 +1,65 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.campus.lab.repository.DeviceRepository">
+    <insert id="insert" useGeneratedKeys="true" keyProperty="id">
+        INSERT INTO device (
+            lab_id, name, model, status,
+            purchase_date, price, remark, fault_desc,
+            report_by, report_at, created_at
+        ) VALUES (
+            #{labId}, #{name}, #{model}, #{status},
+            #{purchaseDate}, #{price}, #{remark}, #{faultDesc},
+            #{reportBy}, #{reportAt}, #{createdAt}
+        )
+    </insert>
+
+    <update id="update">
+        UPDATE device
+        SET lab_id = #{labId}, name = #{name}, model = #{model}, status = #{status},
+            purchase_date = #{purchaseDate}, price = #{price}, remark = #{remark}, fault_desc = #{faultDesc},
+            report_by = #{reportBy}, report_at = #{reportAt}, created_at = #{createdAt}
+        WHERE id = #{id}
+    </update>
+
+    <delete id="deleteById">
+        DELETE FROM device WHERE id = #{id}
+    </delete>
+
+    <select id="findById" resultType="Device">
+        SELECT * FROM device
+        WHERE id = #{id}
+    </select>
+
+    <select id="count" resultType="long">
+        SELECT COUNT(*) FROM device
+    </select>
+
+    <select id="existsById" resultType="boolean">
+        SELECT EXISTS(SELECT 1 FROM device WHERE id = #{id})
+    </select>
+
+    <select id="findAll" resultType="Device">
+        SELECT * FROM device
+    </select>
+
+    <select id="findByLabId" resultType="Device">
+        SELECT * FROM device
+        WHERE lab_id = #{labId}
+    </select>
+
+    <select id="countByLabId" resultType="long">
+        SELECT COUNT(*) FROM device WHERE lab_id = #{labId}
+    </select>
+
+    <select id="countGroupedByLabAndStatus" resultType="com.campus.lab.repository.DeviceRepository$LabStatusTotal">
+        SELECT lab_id, status, COUNT(*) AS total FROM device
+        WHERE lab_id IN <foreach collection="labIds" item="labId" open="(" separator="," close=")">
+            #{labId}
+        </foreach>
+        GROUP BY lab_id, status
+    </select>
+
+    <select id="countGroupedByStatus" resultType="StatusTotal">
+        SELECT status, COUNT(*) AS total FROM device GROUP BY status
+    </select>
+</mapper>

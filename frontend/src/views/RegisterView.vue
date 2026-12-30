@@ -5,27 +5,9 @@
     <router-link class="auth-link auth-back" to="/login">返回登录</router-link>
 
     <div class="auth-brand auth-rise">
-      <svg class="auth-logo" viewBox="0 0 64 64" fill="none" xmlns="http://www.w3.org/2000/svg">
-        <defs>
-          <linearGradient id="labg-reg" x1="8" y1="6" x2="56" y2="58" gradientUnits="userSpaceOnUse">
-            <stop stop-color="#5786FE" />
-            <stop offset="1" stop-color="#4D6BFE" />
-          </linearGradient>
-        </defs>
-        <rect x="4" y="4" width="56" height="56" rx="17" fill="url(#labg-reg)" />
-        <path
-          d="M26 17v10.2L18.9 40.4A4.6 4.6 0 0 0 23 47.2h18a4.6 4.6 0 0 0 4.1-6.8L38 27.2V17"
-          stroke="#fff"
-          stroke-width="2.4"
-          stroke-linecap="round"
-          stroke-linejoin="round" />
-        <path d="M23 17h18" stroke="#fff" stroke-width="2.4" stroke-linecap="round" />
-        <circle cx="32" cy="38.5" r="3.1" fill="#fff" />
-        <circle cx="26.4" cy="43.6" r="1.5" fill="#fff" opacity="0.75" />
-        <circle cx="37.8" cy="43.6" r="1.5" fill="#fff" opacity="0.75" />
-      </svg>
+      <LabMark class="auth-logo" />
       <h1 class="auth-title">创建学生账号</h1>
-      <p class="auth-sub">CAMPUS LAB SYSTEM</p>
+      <p class="auth-sub">使用学生账号预约和管理实验时段</p>
     </div>
 
     <!-- 注册表单：与登录页不同，这里配了 :rules，逐字段在失焦时给格式提示；
@@ -132,6 +114,7 @@
 </template>
 
 <script setup>
+import LabMark from '../components/LabMark.vue'
 /**
  * 注册页（路由 /register，公开页）。
  *
@@ -244,7 +227,7 @@ async function doRegister() {
     // 后端已签发令牌，store 内部已写入 lab_token / lab_user，这里只需反馈 + 跳转
     success.value = true
     ElMessage.success(`注册成功，欢迎你，${user.name}`)
-    setTimeout(() => router.push('/monitor'), 620)
+    setTimeout(() => router.push(user.role === 'STUDENT' ? '/labs' : '/monitor'), 620)
   } catch (e) {
     /* 错误已由拦截器提示 */
   } finally {

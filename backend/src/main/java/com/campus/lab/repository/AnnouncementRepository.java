@@ -1,18 +1,24 @@
 package com.campus.lab.repository;
 
 import com.campus.lab.entity.Announcement;
-import org.springframework.data.jpa.repository.JpaRepository;
+import org.apache.ibatis.annotations.Mapper;
 
 import java.util.List;
+import java.util.Optional;
 
-/**
- * 公告表访问入口。
- *
- * 排序口径固定在方法名里：先按 pinned 倒序（true 在前），再按创建时间倒序。
- * 表数据量小，全表取回后在内存分页（PageResult），没有分页查询。
- */
-public interface AnnouncementRepository extends JpaRepository<Announcement, Long> {
+@Mapper
+public interface AnnouncementRepository {
+    Optional<Announcement> findById(Long id);
 
-    /** 置顶优先 + 最新在前；前端公告列表与后台管理共用同一个顺序。 */
+    long count();
+
+    int insert(Announcement value);
+
+    int update(Announcement value);
+
+    boolean existsById(Long id);
+
+    int deleteById(Long id);
+
     List<Announcement> findAllByOrderByPinnedDescCreatedAtDesc();
 }

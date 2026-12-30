@@ -4,27 +4,9 @@
     <!-- 品牌区：logo + 系统名，纯展示，不参与任何表单逻辑 -->
     <div class="auth-brand auth-rise">
       <!-- 内联 SVG：一个"烧瓶 + 节点"的抽象标记，避免额外图片请求 -->
-      <svg class="auth-logo" viewBox="0 0 64 64" fill="none" xmlns="http://www.w3.org/2000/svg">
-        <defs>
-          <linearGradient id="labg" x1="8" y1="6" x2="56" y2="58" gradientUnits="userSpaceOnUse">
-            <stop stop-color="#5786FE" />
-            <stop offset="1" stop-color="#4D6BFE" />
-          </linearGradient>
-        </defs>
-        <rect x="4" y="4" width="56" height="56" rx="17" fill="url(#labg)" />
-        <path
-          d="M26 17v10.2L18.9 40.4A4.6 4.6 0 0 0 23 47.2h18a4.6 4.6 0 0 0 4.1-6.8L38 27.2V17"
-          stroke="#fff"
-          stroke-width="2.4"
-          stroke-linecap="round"
-          stroke-linejoin="round" />
-        <path d="M23 17h18" stroke="#fff" stroke-width="2.4" stroke-linecap="round" />
-        <circle cx="32" cy="38.5" r="3.1" fill="#fff" />
-        <circle cx="26.4" cy="43.6" r="1.5" fill="#fff" opacity="0.75" />
-        <circle cx="37.8" cy="43.6" r="1.5" fill="#fff" opacity="0.75" />
-      </svg>
-      <h1 class="auth-title">校园实验室预约与状态监控系统</h1>
-      <p class="auth-sub">CAMPUS LAB SYSTEM</p>
+      <LabMark class="auth-logo" />
+      <h1 class="auth-title">校园实验室</h1>
+      <p class="auth-sub">登录后管理实验室预约与使用安排</p>
     </div>
 
     <!-- 登录表单：这里没有配 el-form 的 :rules，只做「用户名/密码非空」的提交前检查，
@@ -84,6 +66,7 @@
 </template>
 
 <script setup>
+import LabMark from '../components/LabMark.vue'
 /**
  * 登录页（路由 /login，公开页，无需登录即可访问）。
  *
@@ -144,8 +127,7 @@ async function doLogin() {
     const user = await auth.login({ ...form })
     /* 先把按钮切成"成功"态并让打勾动画跑完，再跳转，避免跳转太突兀 */
     success.value = true
-    ElMessage.success(`欢迎回来，${user.name}`)
-    setTimeout(() => router.push('/monitor'), 620)
+    setTimeout(() => router.push(user.role === 'STUDENT' ? '/labs' : '/monitor'), 620)
   } catch (e) {
     /* 具体错误由 api 拦截器统一提示，这里只补一个视觉反馈 */
     playShake()

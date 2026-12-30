@@ -66,7 +66,7 @@ public class AuthService {
         // 只在密码校验通过之后才升级：否则等于把任意提交的密码写成新哈希
         if (PasswordUtil.needsUpgrade(user.getPassword())) {
             user.setPassword(PasswordUtil.hash(req.password()));
-            userRepository.save(user);
+            userRepository.update(user);
         }
         String token = jwtUtil.generate(user.getId(), user.getUsername(), user.getRole(), versionOf(user));
         return new LoginResponse(token, UserInfo.from(user));
@@ -94,7 +94,7 @@ public class AuthService {
         user.setPhone(blankToNull(req.phone()));
         user.setEmail(blankToNull(req.email()));
         user.setActive(true);
-        user = userRepository.save(user);
+        userRepository.insert(user);
         String token = jwtUtil.generate(user.getId(), user.getUsername(), user.getRole(), versionOf(user));
         return new LoginResponse(token, UserInfo.from(user));
     }
@@ -145,7 +145,7 @@ public class AuthService {
         user.setPassword(PasswordUtil.hash(req.newPassword()));
         // 旧令牌立即作废：改密后要求所有设备重新登录，避免密码泄露后旧 token 继续可用
         user.setTokenVersion(versionOf(user) + 1);
-        userRepository.save(user);
+        userRepository.update(user);
     }
 
     /**
@@ -163,7 +163,8 @@ public class AuthService {
         // 空串统一存 null：前端「清空输入框」与「从未填写」在库里应表现为同一种状态
         user.setPhone(blankToNull(req.phone()));
         user.setEmail(blankToNull(req.email()));
-        return UserInfo.from(userRepository.save(user));
+        userRepository.update(user);
+        return UserInfo.from(user);
     }
 
     /** 去掉首尾空白；空串归为 null，避免库里存入 ""（与「未填写」语义保持一致）。 */

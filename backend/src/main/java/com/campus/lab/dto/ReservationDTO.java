@@ -13,8 +13,8 @@ import java.time.LocalTime;
  *
  * <p>由 {@code of(...)} 把 Reservation + Lab + User 拍平成一个对象，避免前端再发额外的关联查询。</p>
  *
- * <p><b>displayStatus 是派生状态，口径必须全系统一致</b>：数据库里只有 4 种原始状态
- * （PENDING / APPROVED / REJECTED / CANCELLED），而 APPROVED 且已过「日期 + 结束时间」
+ * <p><b>displayStatus 是派生状态，口径必须全系统一致</b>：数据库里只有 5 种原始状态
+ * （WAITLISTED / PENDING / APPROVED / REJECTED / CANCELLED），而 APPROVED 且已过「日期 + 结束时间」
  * 的记录在展示上要变成 FINISHED（已完成）。同一口径出现在三处，改一处必须同步三处：</p>
  * <ol>
  *   <li>前端筛选（MyReservationsView 的状态单选，按 displayStatus 口径理解）；</li>
@@ -47,7 +47,7 @@ public record ReservationDTO(Long id, Long labId, String labName, String room, L
                              String name, String title, String purpose, LocalDate date, String startTime, String endTime,
                              Integer headcount, String status, String displayStatus, String reviewComment,
                              String reviewedBy, LocalDateTime reviewedAt, LocalDateTime createdAt,
-                             String attachmentName) {
+                             String attachmentName, Long queuePosition, LocalDateTime promotedAt) {
 
     /**
      * 实体 → DTO 转换，同时计算 displayStatus。
@@ -75,6 +75,6 @@ public record ReservationDTO(Long id, Long labId, String labName, String room, L
                 r.getTitle(), r.getPurpose(), r.getDate(), r.getStartTime(), r.getEndTime(),
                 r.getHeadcount(), r.getStatus(), display,
                 r.getReviewComment(), r.getReviewedBy(), r.getReviewedAt(), r.getCreatedAt(),
-                r.getAttachmentName());
+                r.getAttachmentName(), r.getQueuePosition(), r.getPromotedAt());
     }
 }

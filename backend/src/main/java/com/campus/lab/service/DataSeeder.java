@@ -109,7 +109,7 @@ public class DataSeeder implements CommandLineRunner {
             if (target != null && userRepository.findByUsername(target).isEmpty()) {
                 u.setUsername(target);
             }
-            userRepository.save(u);
+            userRepository.update(u);
         }
         log.info("已将 {} 个历史教师账号迁移为学生账号", legacy.size());
     }
@@ -143,7 +143,8 @@ public class DataSeeder implements CommandLineRunner {
             user.setPhone(u[4]);
             user.setEmail(u[5]);
             user.setActive(true);
-            ids.put(u[0], userRepository.save(user).getId());
+            userRepository.insert(user);
+            ids.put(u[0], user.getId());
         }
         return ids;
     }
@@ -193,7 +194,8 @@ public class DataSeeder implements CommandLineRunner {
             lab.setStatus((String) l[10]);
             lab.setDescription((String) l[11]);
             lab.setEquipment((String) l[12]);
-            ids.put((String) l[0], labRepository.save(lab).getId());
+            labRepository.insert(lab);
+            ids.put((String) l[0], lab.getId());
         }
         return ids;
     }
@@ -261,7 +263,7 @@ public class DataSeeder implements CommandLineRunner {
             d.setReportBy("孙悦");
             d.setReportAt(LocalDateTime.now().minusDays(2));
         }
-        deviceRepository.save(d);
+        deviceRepository.insert(d);
     }
 
     /**
@@ -398,7 +400,7 @@ public class DataSeeder implements CommandLineRunner {
         } else if ("CANCELLED".equals(status)) {
             r.setReviewComment("申请人因课程调整主动取消");
         }
-        reservationRepository.save(r);
+        reservationRepository.insert(r);
     }
 
     /**
@@ -432,7 +434,7 @@ public class DataSeeder implements CommandLineRunner {
         a.setPublisher(publisher);
         a.setPinned(pinned);
         a.setCreatedAt(LocalDateTime.now().minusDays(daysAgo));
-        announcementRepository.save(a);
+        announcementRepository.insert(a);
     }
 
     /**

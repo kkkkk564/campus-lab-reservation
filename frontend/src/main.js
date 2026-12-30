@@ -23,6 +23,7 @@ import './assets/styles.css'
 // 未登录页面（登录 / 注册）的专用设计系统：光晕玻璃 + DeepSeek 品牌蓝。
 // 必须放在 styles.css 之后，才能覆盖后台那套「机构藏青」的表单样式。
 import './assets/auth.css'
+import './assets/material.css'
 
 const app = createApp(App)
 /* Pinia 必须在 router 之前：守卫执行时若要用 store（或组件初始化即读 auth），
